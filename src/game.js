@@ -7,22 +7,26 @@ const messages = {
   balance: ['You lost your balance', 'Tap A or D against the lean before the pole tips too far.'],
   speed: ['Too much speed', 'Release W in the safe band to coast, or press S to brake.'],
   strain: ['The rope snapped', 'Get up to speed and keep moving to take strain off the rope.'],
+  weakRope: ['The weak rope snapped', 'Pick up speed before entering a frayed section to cross before it gives way.'],
 };
 
 function updateText(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
-export function createGame({ distance, onReset, onSnap }) {
+export function createGame({ distance, weakRopeState, startMeters, onReset, onSnap }) {
   const get = id => document.getElementById(id);
   const hud = get('hud'), controls = get('controls'), overlay = get('overlay');
   const action = get('action'), distanceText = get('distance'), maxDistanceText = get('max-distance');
   const balancePanel = get('balance'), speedPanel = get('speed'), strainPanel = get('strain');
   const leanText = get('lean-label'), speedText = get('speed-label'), strainText = get('strain-label');
   const leanMarker = get('lean-mark'), speedMarker = get('speed-mark'), strainFill = get('strain-fill');
+  const weakWarning = get('weak-rope-warning'), weakPanel = get('weak-rope-integrity');
+  const weakText = get('weak-rope-label'), weakFill = get('weak-rope-fill');
   const keys = new Set();
   const inputCodes = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyR', 'Enter']);
   let state, speed, lean, leanRate, strain, rush, steps, elapsed, falling, fallSide, cause, stoppedWithS;
+  let weakStatus;
 
   function setState(next) {
     state = document.body.dataset.state = next;
@@ -42,6 +46,8 @@ export function createGame({ distance, onReset, onSnap }) {
 
   function resetRun(next = 'playing') {
     onReset();
+    weakRopeState.reset();
+    weakStatus = weakRopeState.update(0, startMeters, 0);
     speed = leanRate = strain = rush = elapsed = falling = stoppedWithS = 0;
     lean = -.033;
     steps = .55;
@@ -56,7 +62,7 @@ export function createGame({ distance, onReset, onSnap }) {
     cause = reason;
     falling = 0;
     fallSide = Math.sign(lean) || Math.sign(leanRate) || 1;
-    if (reason === 'strain') onSnap();
+    if (reason === 'strain' || reason === 'weakRope') onSnap();
     setState('falling');
   }
 
@@ -91,8 +97,10 @@ export function createGame({ distance, onReset, onSnap }) {
     leanRate += (lean * .66 + wind + balance * 1.9 - leanRate * 2.25) * dt;
     lean += leanRate * dt;
     distance.advance(speed * dt);
+    weakStatus = weakRopeState.update(dt, startMeters + distance.distance, speed);
     steps += speed * dt * 1.32;
-    if (strain >= 1) fall('strain');
+    if (weakStatus.broken) fall('weakRope');
+    else if (strain >= 1) fall('strain');
     else if (rush >= 1) fall('speed');
     else if (Math.abs(lean) >= leanLimit) fall(fast ? 'speed' : 'balance');
   }
@@ -111,6 +119,12 @@ export function createGame({ distance, onReset, onSnap }) {
     strainFill.style.width = (100 * strain) + '%';
     updateText(strainText, Math.round(strain * 100) + '%');
     strainPanel.dataset.warning = strain > .65;
+    weakWarning.hidden = state !== 'playing' || !weakStatus.warning;
+    weakPanel.hidden = weakStatus.integrity === null;
+    if (weakStatus.integrity !== null) {
+      updateText(weakText, Math.round(weakStatus.integrity * 100) + '%');
+      weakFill.style.width = (weakStatus.integrity * 100) + '%';
+    }
   }
 
   window.addEventListener('keydown', event => {
@@ -131,7 +145,8 @@ export function createGame({ distance, onReset, onSnap }) {
   return {
     simulate,
     drawHud,
-    pose: () => ({ state, lean, steps, elapsed, falling, fallSide }),
-    stats: () => ({ state, speed, lean, leanRate, strain, cause, elapsed }),
+    pose: () => ({ state, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
+    stats: () => ({ state, speed, lean, leanRate, strain, cause, elapsed,
+      weakWarning: weakStatus.warning, weakIntegrity: weakStatus.integrity }),
   };
 }

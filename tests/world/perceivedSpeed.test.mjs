@@ -25,7 +25,7 @@ const propZ = (prop, playerLocalZ) => prop.parent.position.z + prop.position.z -
 
 test('camera FOV starts at base, widens with speed in either direction, and clamps at the cap', () => {
   assert.deepEqual(PERCEIVED_SPEED_CONFIG, {
-    environmentSpeedScale: 1.65, cameraFovBase: 57, cameraFovBoost: 10, cameraFovMaxSpeed: 8.3,
+    environmentSpeedScale: 3.3, cameraFovBase: 57, cameraFovBoost: 10, cameraFovMaxSpeed: 8.3,
   });
   assert.equal(computeCameraFov(0), 57);
   assert.equal(computeCameraFov(4.15), 62);
@@ -49,9 +49,9 @@ test('scenery moves at the configured scale of signed distance and returns to it
   }
   const tunedStart = update(tuned);
   const neutralStart = update(neutral);
-  near(tunedStart, neutralStart * 1.65);
+  near(tunedStart, neutralStart * 3.3);
   distance.advance(10);
-  near(update(tuned) - tunedStart, 16.5);
+  near(update(tuned) - tunedStart, 33);
   near(update(neutral) - neutralStart, 10);
   distance.advance(-10);
   near(update(tuned), tunedStart);
@@ -78,7 +78,7 @@ test('scenery remains continuous through rebasing and streaming while rope seams
   for (const [meters, index] of [[101, 1], [99, 0], [-1, -1]]) {
     const playerZ = origin.update(origin.toLocalZ(meters));
     chunks.update(playerZ);
-    near(propZ(prop, playerZ), before + (meters - 99) * 1.65);
+    near(propZ(prop, playerZ), before + (meters - 99) * 3.3);
     const stats = chunks.stats(playerZ);
     assert.equal(stats.chunkIndex, index);
     assert.equal(stats.activeChunkCount, 4);

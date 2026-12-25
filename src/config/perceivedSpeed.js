@@ -1,5 +1,5 @@
 export const PERCEIVED_SPEED_CONFIG = {
-  environmentSpeedScale: 1.65,
+  environmentSpeedScale: 3.3,
   cameraFovBase: 57,
   cameraFovBoost: 10,
   cameraFovMaxSpeed: 8.3,

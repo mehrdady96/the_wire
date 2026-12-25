@@ -2,6 +2,7 @@
 
 ## Pending
 
+- Playtest tuning: scenery speed scale 1.65 → 3.3; weak rope takes about 3 s to break at cruise pace (1.5 s stalled).
 - Weak-rope reverse escape: reduce drain while moving backward without raising the reverse speed cap.
 
 ## Merged

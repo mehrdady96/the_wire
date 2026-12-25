@@ -23,7 +23,7 @@ test('weak-rope defaults expose the playtest tunables', () => {
     ['deteriorationRate', 'initialIntegrity', 'reverseDrainMultiplier', 'sectionLength', 'spawnFrequency', 'warningDuration']);
   assert.ok(Object.values(WEAK_ROPE_CONFIG).every(value => Number.isFinite(value) && value > 0));
   assert.ok(Object.isFrozen(WEAK_ROPE_CONFIG));
-  assert.equal(deteriorationRate, .6);
+  assert.equal(deteriorationRate, 1 / 3);
   assert.equal(reverseDrainMultiplier, .55);
 });
 
@@ -124,6 +124,16 @@ test('warnings can see sections in neighboring chunks, including sections ending
   assert.equal(state.update(dt, backward.end + reach, -cruiseSpeed).warning, true);
 });
 
+test('a fresh section breaks after about 3 s at cruise pace and 1.5 s when stalled', () => {
+  const { start } = findSection();
+  for (const [speed, expected] of [[cruiseSpeed, 3], [0, 1.5]]) {
+    const state = new WeakRopeState(seed);
+    let steps = 1;
+    while (!state.update(dt, start + 1, speed).broken && steps < 1000) steps++;
+    assert.ok(Math.abs(steps * dt - expected) <= dt, `broke after ${steps * dt} s at ${speed} m/s`);
+  }
+});
+
 test('forward cruise drains at the configured rate and reverse drain is reduced', () => {
   const { start } = findSection();
   const entry = start + 1;
@@ -138,7 +148,7 @@ test('forward cruise drains at the configured rate and reverse drain is reduced'
   assert.equal(slowReverse, initialIntegrity - (initialIntegrity - slowForward) * reverseDrainMultiplier);
 });
 
-test('the default section breaks at cruise but survives a crossing at the top of the safe band or faster', () => {
+test('the default section breaks a slow crossing but survives one at cruise pace or faster', () => {
   const { start, end } = findSection();
   const cross = speed => {
     const state = new WeakRopeState(seed);
@@ -148,7 +158,8 @@ test('the default section breaks at cruise but survives a crossing at the top of
     }
     return state.update(dt, speed > 0 ? end : start - .01, speed).broken;
   };
-  assert.equal(cross(cruiseSpeed), true);
+  assert.equal(cross(3), true);
+  assert.equal(cross(cruiseSpeed), false);
   assert.equal(cross(5.9), false);
   assert.equal(cross(6.5), false);
   assert.equal(cross(-6.5), false);

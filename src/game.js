@@ -1,5 +1,6 @@
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
 import { BALANCE_DIFFICULTY_CONFIG, balanceZoneAt } from './config/difficultyBalance.js';
+import { speedProgressionAt } from './config/difficultySpeed.js';
 
 const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
   accel, brake, coast, highSpeedSwayStrength } = PLAYER_SPEED_CONFIG;
@@ -37,7 +38,8 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
   const weakText = get('weak-rope-label'), weakFill = get('weak-rope-fill');
   const keys = new Set();
   const inputCodes = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyR', 'Enter']);
-  let state, speed, lean, leanRate, strain, rush, steps, elapsed, falling, fallSide, cause, stoppedWithS;
+  let state, baseSpeed, lean, leanRate, strain, rush, steps, elapsed, falling, fallSide, cause, stoppedWithS;
+  let speedProgression;
   let weakStatus;
 
   function setState(next) {
@@ -60,7 +62,8 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     onReset();
     weakRopeState.reset();
     weakStatus = weakRopeState.update(0, startMeters, 0);
-    speed = leanRate = strain = rush = elapsed = falling = stoppedWithS = 0;
+    baseSpeed = leanRate = strain = rush = elapsed = falling = stoppedWithS = 0;
+    speedProgression = speedProgressionAt(distance.maxDistance);
     lean = -.033;
     steps = .55;
     fallSide = 1;
@@ -88,17 +91,17 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     if (state !== 'playing') return;
     elapsed += dt;
     if (keys.has('KeyS')) {
-      if (speed > 0) speed = approach(speed, 0, brake * dt);
-      else if (speed < 0 || (stoppedWithS += dt) >= reverseDelay) {
-        speed = approach(speed, -reverseCap, accel * dt);
+      if (baseSpeed > 0) baseSpeed = approach(baseSpeed, 0, brake * dt);
+      else if (baseSpeed < 0 || (stoppedWithS += dt) >= reverseDelay) {
+        baseSpeed = approach(baseSpeed, -reverseCap, accel * dt);
       }
     } else {
       stoppedWithS = 0;
-      if (keys.has('KeyW')) speed = approach(speed, speed < 0 ? 0 : maxForwardSpeed, (speed < 0 ? brake : accel) * dt);
-      else if (speed > cruiseSpeed) speed = approach(speed, cruiseSpeed, coast * dt);
+      if (keys.has('KeyW')) baseSpeed = approach(baseSpeed, baseSpeed < 0 ? 0 : maxForwardSpeed, (baseSpeed < 0 ? brake : accel) * dt);
+      else if (baseSpeed > cruiseSpeed) baseSpeed = approach(baseSpeed, cruiseSpeed, coast * dt);
     }
 
-    const pace = Math.abs(speed);
+    const pace = Math.abs(baseSpeed);
     const slow = pace < slowStrainThreshold;
     strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowStrainThreshold) : -.28) * dt, 0, 1);
     const excess = overspeedExcess(pace);
@@ -108,8 +111,10 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     const balance = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     leanRate += (lean * .66 + wind + balance * 1.9 - leanRate * 2.25) * dt;
     lean += leanRate * dt;
+    const speed = baseSpeed * speedProgression;
     const meters = speed * dt;
     distance.advance(meters);
+    speedProgression = speedProgressionAt(distance.maxDistance);
     weakStatus = weakRopeState.update(dt, startMeters + distance.distance, speed);
     steps += meters * 1.32;
     if (weakStatus.broken) fall('weakRope');
@@ -129,7 +134,7 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     const centeredLimit = .15 * BALANCE_DIFFICULTY_CONFIG.initialZone;
     updateText(leanText, lean < -centeredLimit ? 'Left' : lean > centeredLimit ? 'Right' : 'Centered');
     balancePanel.dataset.warning = Math.abs(lean) > .64 * leanLimit;
-    const pace = Math.abs(speed);
+    const pace = Math.abs(baseSpeed);
     speedMarker.style.left = (100 * pace / maxForwardSpeed) + '%';
     updateText(speedText, pace < slowStrainThreshold ? 'Too slow' : pace > overspeedThreshold ? 'Fast – harder to balance' : 'Good pace');
     speedPanel.dataset.warning = pace < slowStrainThreshold || pace > overspeedThreshold;
@@ -162,8 +167,8 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
   return {
     simulate,
     drawHud,
-    pose: () => ({ state, speed, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
-    stats: () => ({ state, speed, lean, leanRate, strain, cause, elapsed,
+    pose: () => ({ state, speed: baseSpeed, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
+    stats: () => ({ state, speed: baseSpeed * speedProgression, speedProgression, lean, leanRate, strain, cause, elapsed,
       weakWarning: weakStatus.warning, weakIntegrity: weakStatus.integrity }),
   };
 }

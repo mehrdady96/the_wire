@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BALANCE_DIFFICULTY_CONFIG, balanceZoneAt } from '../../src/config/difficultyBalance.js';
+import { DIFFICULTY_SPEED_CONFIG } from '../../src/config/difficultySpeed.js';
 import { PLAYER_SPEED_CONFIG } from '../../src/config/playerSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { createGame } from '../../src/game.js';
@@ -91,17 +92,21 @@ test('the narrowed edge on the HUD matches the balance fall threshold', () => {
   assert.ok(parseFloat(narrowed.nodes['lean-mark'].style.left) >= parseFloat(edge.left) + parseFloat(edge.width));
 });
 
-for (const [label, targetSpeed] of [['base', cruiseSpeed], ['full', maxForwardSpeed]]) {
+for (const [label, pace] of [['capped cruise', cruiseSpeed], ['capped full', maxForwardSpeed]]) {
   test(`a 150 ms reactive balancer survives at the floor at ${label} speed`, t => {
+    const { initialMultiplier, growthRate, maxMultiplier } = DIFFICULTY_SPEED_CONFIG;
+    const startDistance = Math.ceil(Math.max(2000, Math.log(maxMultiplier / initialMultiplier) / growthRate));
+    const targetSpeed = pace * maxMultiplier;
+    assert.equal(balanceZoneAt(startDistance), minZone);
     let peakLean = 0;
     for (const seed of [0, 7, 19, 43, 101]) {
       const { game, distance, hold } = startGame(seed);
-      distance.advance(2000);
+      distance.advance(startDistance);
       hold('KeyW', true);
       const delayedSamples = Array(.15 * hz).fill({ lean: 0, leanRate: 0 });
       let steadySteps = 0;
       for (let i = 0; steadySteps < 360 * hz && i < 370 * hz; i++) {
-        if (targetSpeed === cruiseSpeed && game.stats().speed >= cruiseSpeed) hold('KeyW', false);
+        if (pace === cruiseSpeed && game.stats().speed >= targetSpeed) hold('KeyW', false);
         const slot = i % delayedSamples.length;
         const { lean, leanRate } = delayedSamples[slot];
         delayedSamples[slot] = game.stats();
@@ -115,7 +120,7 @@ for (const [label, targetSpeed] of [['base', cruiseSpeed], ['full', maxForwardSp
         if (sample.speed === targetSpeed) steadySteps++;
       }
       assert.equal(steadySteps, 360 * hz);
-      assert.ok(distance.distance >= 2000 + 360 * targetSpeed);
+      assert.ok(distance.distance >= startDistance + 360 * targetSpeed);
     }
     t.diagnostic(`5 seeds × 360 s at ${targetSpeed} m/s; peak lean ${peakLean.toFixed(3)} (limit ${minZone})`);
   });

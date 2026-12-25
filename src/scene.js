@@ -15,19 +15,16 @@ window.addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-const previewRoot = new THREE.Group();
-scene.add(previewRoot);
 export const START_METERS = 3;
 
 let seed = 2771;
 const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-const mix = (a, b, t) => a + (b - a) * t;
 const material = (color, roughness = .9) => new THREE.MeshStandardMaterial({ color, roughness });
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const ballGeo = new THREE.SphereGeometry(1, 12, 9);
 const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
 const Y = new THREE.Vector3(0, 1, 0);
-function shape(geo, mat, x, y, z, sx, sy, sz, parent = previewRoot) {
+function shape(geo, mat, x, y, z, sx, sy, sz, parent) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(sx, sy, sz);
   mesh.position.set(x, y, z);
@@ -53,154 +50,6 @@ const bounce = new THREE.DirectionalLight(0xb8d6ff, .75);
 bounce.position.set(8, 3, 4);
 scene.add(bounce);
 
-const concrete = material(0x25303a);
-const roof = material(0x3b444e);
-const metal = material(0x282d36, .52);
-const rim = material(0x65717a);
-const amber = new THREE.MeshBasicMaterial({ color: 0xffbd70 });
-const beacon = new THREE.MeshBasicMaterial({ color: 0xff5d48 });
-
-const facades = [];
-for (let profile = 0; profile < 5; profile++) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g = c.getContext('2d');
-  const cols = 5 + profile % 3;
-  const rows = 10;
-  const w = 512 / cols, h = 512 / rows;
-  const frame = ['#343e48','#414950','#28333f','#48555f','#313b42'][profile];
-  g.fillStyle = frame;
-  g.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const u = x * w, v = y * h, gap = profile % 2 ? 11 : 6;
-    const on = rand() < .16;
-    const l = Math.floor(mix(25, 62, rand()));
-    const grad = g.createLinearGradient(u, v, u + w, v + h);
-    grad.addColorStop(0, on ? '#76583d' : `rgb(${l},${l + 9},${l + 18})`);
-    grad.addColorStop(1, on ? '#e4bb7b' : '#222d38');
-    g.fillStyle = grad;
-    g.fillRect(u + gap, v + 4, w - 2 * gap, h - 10);
-    g.fillStyle = on ? '#926d43' : '#202a32';
-    g.fillRect(u + w * .52, v + 4, 2, h - 10);
-    g.fillStyle = on ? 'rgba(255,225,163,.33)' : 'rgba(173,191,201,.18)';
-    g.fillRect(u + gap, v + 5, w - 2 * gap, 2);
-    if (on) {
-      g.fillStyle = '#ffdaa0';
-      g.fillRect(u + w * .24, v + 12, w * .17, 2);
-    }
-  }
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  facades.push(texture);
-}
-const wallMaterials = new Map();
-function wall(profile, width, height) {
-  const x = Math.max(1, Math.round(width / 16));
-  const y = Math.max(1, Math.round(height / 34));
-  const key = [profile, x, y].join('/');
-  if (!wallMaterials.has(key)) {
-    const map = facades[profile].clone();
-    map.repeat.set(x, y);
-    map.needsUpdate = true;
-    wallMaterials.set(key, new THREE.MeshBasicMaterial({ map, color: 0xdbe1e9 }));
-  }
-  return wallMaterials.get(key);
-}
-function tower(x, z, w, d, top, profile, detailed = true) {
-  const h = top + 125, y = top - h / 2;
-  const side = wall(profile, d, h), face = wall((profile + 1) % 5, w, h);
-  box([side, side, roof, concrete, face, face], x, y, z, w, h, d);
-  if (!detailed) return;
-  box(rim, x, top, z, w + .3, .22, d + .3);
-  box(concrete, x, top + .55, z + d / 2 - .13, w, 1, .22);
-  box(concrete, x, top + .55, z - d / 2 + .13, w, 1, .22);
-  for (const s of [-1, 1]) box(concrete, x + s * (w / 2 - .13), top + .55, z, .22, 1, d);
-  box(concrete, x + w * .18, top + 1.35, z - d * .2, w * .31, 2.6, d * .25);
-  box(roof, x + w * .18, top + 2.7, z - d * .2, w * .34, .18, d * .27);
-  if (rand() > .42) {
-    rod(metal, [x - 1, top, z + 1], [x - 1, top + 5, z + 1], .06);
-    rod(rim, [x - 2, top + 4, z + 1], [x, top + 4, z + 1], .04);
-    ball(beacon, x - 1, top + 5, z + 1, .11, .11, .11);
-  }
-}
-
-tower(-17.4, -14, 18, 43, 11, 0);
-tower(17.2, -27, 19, 31, -3, 1);
-tower(-24, -71, 25, 35, -12, 2);
-tower(23, -81, 26, 42, 21, 4);
-tower(-14, -119, 15, 32, -5, 1);
-tower(17, -137, 19, 43, 14, 0);
-for (let band = 0; band < 4; band++) for (let lane = 0; lane < 13; lane++) {
-  const x = (lane - 6) * 29 + mix(-3, 3, rand());
-  const z = -40 - band * 56 + mix(-8, 8, rand());
-  if (Math.abs(x) < (band < 3 ? 44 : 20)) continue;
-  tower(x, z, mix(16, 26, rand()), mix(18, 31, rand()), mix(-46, 31, rand()), lane % 5, band < 3);
-}
-box(concrete, 0, -2.15, 4.5, 15, 3.8, 9);
-box(rim, 0, -.3, 4.5, 15.2, .28, 9);
-for (const x of [-.64, .64]) {
-  box(metal, x, .26, .22, .16, 1.22, .21);
-  box(amber, x, .83, .22, .13, .08, .13);
-}
-rod(metal, [-.64,.11,.22], [.64,.11,.22], .065);
-
-const PREVIEW_ROPE_LENGTH = 164;
-const WRAP_SPACING = 3.4;
-const rope = new THREE.Group();
-previewRoot.add(rope);
-class Cable extends THREE.Curve {
-  constructor(start, end) { super(); this.start = start; this.end = end; }
-  getPoint(t, target = new THREE.Vector3()) {
-    const d = mix(this.start, this.end, t);
-    return target.set(0, 0, -d);
-  }
-}
-const hemp = material(0x8b7356);
-const twine = [material(0x564437), material(0xaa8a67), material(0x7a644f)];
-const wraps = [material(0x973e36), material(0x3f5b76)];
-rope.add(new THREE.Mesh(new THREE.TubeGeometry(new Cable(0, PREVIEW_ROPE_LENGTH), 120, .113, 10), hemp));
-for (let strand = 0; strand < 3; strand++) {
-  const points = [];
-  for (let i = 0; i <= 1450; i++) {
-    const d = PREVIEW_ROPE_LENGTH * i / 1450;
-    const a = d * 16 + strand * Math.PI * 2 / 3;
-    points.push(Math.cos(a) * .104, Math.sin(a) * .104, -d);
-  }
-  const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  rope.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: twine[strand].color })));
-}
-for (let i = 0; i < 48; i++) {
-  const d = i * WRAP_SPACING + 1.9;
-  rope.add(new THREE.Mesh(new THREE.TubeGeometry(new Cable(d, d + .17), 2, .122, 10), wraps[i % 2]));
-}
-const frays = [];
-for (let i = 0; i < 430; i++) {
-  const d = rand() * PREVIEW_ROPE_LENGTH, a = rand() * Math.PI * 2, l = mix(.022, .082, rand());
-  const x = Math.cos(a), y = Math.sin(a);
-  frays.push(x * .10, y * .10, -d, x * (.10 + l), y * (.10 + l), -d + mix(-.09, .09, rand()));
-}
-rope.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',
-  new THREE.Float32BufferAttribute(frays, 3)), new THREE.LineBasicMaterial({ color: 0xb7a288 })));
-
-const mistCanvas = document.createElement('canvas');
-mistCanvas.width = mistCanvas.height = 128;
-const mg = mistCanvas.getContext('2d');
-const mistGradient = mg.createRadialGradient(64, 64, 2, 64, 64, 62);
-mistGradient.addColorStop(0, 'rgba(195,207,222,.52)');
-mistGradient.addColorStop(.43, 'rgba(167,181,201,.22)');
-mistGradient.addColorStop(1, 'rgba(167,181,201,0)');
-mg.fillStyle = mistGradient;
-mg.fillRect(0, 0, 128, 128);
-const mistMap = new THREE.CanvasTexture(mistCanvas);
-const mistMat = new THREE.SpriteMaterial({ map: mistMap, transparent: true, depthWrite: false, fog: false });
-for (let i = 0; i < 25; i++) {
-  const patch = new THREE.Sprite(mistMat);
-  patch.position.set(mix(-76, 76, rand()), mix(-47, -12, rand()), mix(-215, -22, rand()));
-  patch.scale.set(mix(20, 54, rand()), mix(7, 16, rand()), 1);
-  previewRoot.add(patch);
-}
-
 const walker = new THREE.Group();
 scene.add(walker);
 const body = new THREE.Group();
@@ -215,14 +64,16 @@ const hair = material(0x292322);
 const scarf = material(0xa73332);
 const scarfLight = material(0xd15446);
 const poleMat = material(0x514338);
+const poleThread = material(0xaa8a67);
+const poleTie = material(0x564437);
 ball(coat, 0, 1.29, .015, .30, .37, .15, body);
 ball(coat, 0, 1.46, .005, .35, .19, .155, body);
 ball(trousers, 0, .97, .04, .26, .17, .145, body);
 ball(skin, 0, 1.77, -.018, .128, .155, .113, body);
 ball(hair, 0, 1.84, -.01, .139, .113, .125, body);
 for (let i = 0; i < 16; i++) {
-  const a = i * 2.399, r = mix(.056, .105, rand());
-  ball(hair, Math.sin(a) * r, mix(1.8, 1.935, rand()), .012 + Math.cos(a) * r, .044, .045, .041, body);
+  const a = i * 2.399, r = .056 + .049 * rand();
+  ball(hair, Math.sin(a) * r, 1.8 + .135 * rand(), .012 + Math.cos(a) * r, .044, .045, .041, body);
 }
 for (const s of [-1, 1]) {
   const a = [s * .23, 1.48, -.02], b = [s * .43, 1.31, -.01], c = [s * .66, 1.20, -.045];
@@ -268,25 +119,14 @@ const pole = new THREE.CatmullRomCurve3([
 ]);
 body.add(new THREE.Mesh(new THREE.TubeGeometry(pole, 26, .036, 8), poleMat));
 for (const s of [-1, 1]) {
-  for (let j = 0; j < 3; j++) rod(twine[1], [s * (1.67 + j * .035), 1.1, -.041],
+  for (let j = 0; j < 3; j++) rod(poleThread, [s * (1.67 + j * .035), 1.1, -.041],
     [s * (1.70 + j * .035), 1.1, -.041], .045, body);
-  rod(twine[0], [s * 1.78, 1.1, -.04], [s * 1.88, .80, .02], .018, body);
+  rod(poleTie, [s * 1.78, 1.1, -.04], [s * 1.88, .80, .02], .018, body);
 }
 
 const cameraTarget = new THREE.Vector3();
 
-export function setPreviewRopeVisible(visible) {
-  rope.visible = visible;
-}
-
-export function rebasePreview(offsetZ) {
-  previewRoot.position.z -= offsetZ;
-}
-
 export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling: fall, fallSide }) {
-  const playerZInPreview = playerLocalZ - previewRoot.position.z;
-  const previewStep = WRAP_SPACING * 2;
-  rope.position.z = -Math.max(0, Math.floor((-playerZInPreview - 32) / previewStep)) * previewStep;
   const clock = elapsed + .7;
   const ground = ropeY + .112;
   walker.position.set(fallSide * fall * .31, ground - fall * fall * .94, playerLocalZ - fall * .22);

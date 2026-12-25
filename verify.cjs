@@ -4,6 +4,7 @@ const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
 
+const playerSpeed = import('./src/config/playerSpeed.js').then(module => module.PLAYER_SPEED_CONFIG);
 const state = page => page.evaluate(() => window.__wireStats);
 const softwareWebGL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'];
 
@@ -18,6 +19,7 @@ async function balance(page, held, sample, nudge = '') {
 }
 
 async function cross(page, until, tick = () => delay(72), watch, demo = false) {
+  const { multiplier } = await playerSpeed;
   let held = '';
   let accelerating = true;
   const deadline = Date.now() + (until + 15) * 2000;
@@ -29,10 +31,10 @@ async function cross(page, until, tick = () => delay(72), watch, demo = false) {
       const courseMeters = 3 + sample.distance;
       const nextWeak = sample.weakSections.find(section => courseMeters < section.end);
       const crossing = nextWeak && courseMeters >= nextWeak.start - 2;
-      if (accelerating && sample.speed >= (crossing ? 7.05 : 4.15)) {
+      if (accelerating && sample.speed >= (crossing ? 7.05 : 4.15) * multiplier) {
         await page.keyboard.up('w');
         accelerating = false;
-      } else if (!accelerating && crossing && sample.speed < 5.7) {
+      } else if (!accelerating && crossing && sample.speed < 5.7 * multiplier) {
         await page.keyboard.down('w');
         accelerating = true;
       }
@@ -127,11 +129,13 @@ async function checkRebase() {
 }
 
 async function checkWeakSnap(page, section) {
-  const approach = await cross(page, (section.start - 3 - 6) / 4.15 + .6);
+  const { multiplier, cruiseSpeed, brake } = await playerSpeed;
+  const approach = await cross(page, (section.start - 3 - 6) / (4.15 * multiplier) + .6);
   assert.ok(approach.state === 'playing' && 3 + approach.distance < section.start);
   let held = '', sample = approach;
   try {
-    while (sample.state === 'playing' && 3 + sample.distance < section.start - .6) {
+    const brakeAt = section.start - cruiseSpeed ** 2 / (2 * brake) / 2;
+    while (sample.state === 'playing' && 3 + sample.distance < brakeAt) {
       held = await balance(page, held, sample);
       await delay(35);
       sample = await state(page);
@@ -159,6 +163,7 @@ async function checkWeakSnap(page, section) {
 
 async function main() {
   const mode = process.argv[2];
+  const { multiplier, slowStrainThreshold, overspeedThreshold, maxForwardSpeed } = await playerSpeed;
   if (mode === 'endless') await checkRebase();
   mkdirSync('proof', { recursive: true });
   const browser = await chromium.launch({
@@ -191,7 +196,7 @@ async function main() {
       const sample = await cross(page, mode === 'clip' ? 7.8 : 6.4, undefined,
         ({held}) => { if (held) balanced.add(held); }, true);
       assert.equal(sample.state, 'playing');
-      assert.ok(sample.distance > 20 && sample.speed > 2.4 && sample.speed < 5.9);
+      assert.ok(sample.distance > 20 * multiplier && sample.speed > slowStrainThreshold && sample.speed < overspeedThreshold);
       assert.deepEqual([...balanced].sort(), ['a', 'd']);
       console.log('PASS: Real W input starts and moves; A/D counter both directions at a safe pace');
       if (mode === 'play') {
@@ -219,17 +224,31 @@ async function main() {
         assert.equal((await state(page)).state, 'playing');
         assert.equal((await state(page)).distance, 0);
         console.log('PASS: Enter instantly restarts at the beginning');
-        await page.keyboard.down('w');
-        await page.getByRole('heading', {name:'Too much speed'}).waitFor();
-        await page.keyboard.up('w');
-        assert.equal((await state(page)).cause, 'speed');
-        console.log('PASS: Holding W past the safe pace causes a speed-related fall');
+        try {
+          let fullSpeedSince;
+          const sustained = await driveUntil(page, 'w', sample => {
+            if (sample.speed !== maxForwardSpeed) return false;
+            fullSpeedSince ??= sample.elapsed;
+            return sample.elapsed >= fullSpeedSince + 4;
+          });
+          assert.equal(sustained.state, 'playing');
+          assert.equal(sustained.speed, maxForwardSpeed);
+          assert.equal(await page.locator('#speed-label').textContent(), 'Too fast');
+          console.log('PASS: Active balancing sustains full speed despite the speed warning');
+          await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
+          const unbalanced = await state(page);
+          assert.equal(unbalanced.cause, 'balance');
+          assert.equal(unbalanced.speed, maxForwardSpeed);
+          console.log('PASS: Holding full speed without balancing falls only after exceeding the lean limit');
+        } finally {
+          await page.keyboard.up('w');
+        }
       }
     } else if (mode === 'endless') {
       const seen = new Set();
       let screenshot = false;
       let weakSection, warningSeen = false, lowestIntegrity = 1, crossedWeak = false;
-      const running = await cross(page, 52, undefined, async ({sample}) => {
+      const running = await cross(page, 52 / multiplier, undefined, async ({sample}) => {
         checkWorld(sample);
         seen.add(sample.biome);
         weakSection ??= sample.weakSections[0];
@@ -264,7 +283,7 @@ async function main() {
       assert.ok(Number.parseInt(await page.locator('#distance').textContent(), 10) > 200);
       console.log('PASS: Run remains active and distance keeps increasing past 200 m');
       console.log('PASS: Biomes change at 100 m boundaries, four chunks stay active, rope seams stay closed; saved proof/gameplay-forest.png');
-      const reversed = await driveUntil(page, 's', sample => sample.distance < 196 && sample.speed < -2.4, { releaseKey: true });
+      const reversed = await driveUntil(page, 's', sample => sample.distance < 196 && sample.speed < -slowStrainThreshold, { releaseKey: true });
       checkWorld(reversed);
       assert.equal(reversed.biome, 'forest');
       assert.deepEqual(reversed.weakSections.find(section => section.start === weakSection.start), weakSection);

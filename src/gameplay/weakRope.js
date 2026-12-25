@@ -1,7 +1,9 @@
+import { PLAYER_SPEED_CONFIG } from '../config/playerSpeed.js';
+
 export const WEAK_ROPE_CONFIG = Object.freeze({
   sectionLength: 8,
   initialIntegrity: 1,
-  deteriorationRate: 1 / 3,
+  deteriorationRate: 1 / 5,
   spawnFrequency: .35,
   warningDuration: 1.5,
   reverseDrainMultiplier: .55,
@@ -10,7 +12,7 @@ export const WEAK_ROPE_CONFIG = Object.freeze({
 const chunkMeters = 100;
 const lastChunkIndex = Math.floor(Number.MAX_SAFE_INTEGER / chunkMeters) - 1;
 const uint32Range = 0x100000000;
-const cruiseSpeed = 4.2;
+const { cruiseSpeed } = PLAYER_SPEED_CONFIG;
 const fastDeteriorationRelief = .02;
 const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration,
   reverseDrainMultiplier } = WEAK_ROPE_CONFIG;

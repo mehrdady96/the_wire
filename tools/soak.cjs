@@ -93,7 +93,7 @@ async function main() {
   const seconds = Number(process.argv[2] ?? 60);
   if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(usage);
   const { chromium } = require('playwright');
-  const { cross, softwareWebGL } = require('../verify.cjs');
+  const { checkWorld, cross, softwareWebGL } = require('../verify.cjs');
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH,
     args: ['--enable-precise-memory-info', ...(process.env.WIRE_SOFTWARE_WEBGL === '0' ? [] : softwareWebGL)],
@@ -114,17 +114,28 @@ async function main() {
     let nextSample = 0;
     const end = await cross(page, seconds, undefined, ({ sample }) => {
       if (sample.elapsed >= nextSample) {
+        checkWorld(sample);
         samples.push(sample);
         nextSample = sample.elapsed + interval;
+        if (samples.length % 30 === 1) {
+          console.log(`Soak progress: ${sample.elapsed.toFixed(1)} s, ${sample.distance.toFixed(1)} m, biome ${sample.biome}`);
+        }
       }
     });
+    checkWorld(end);
     samples.push(end);
     const analysis = analyzeSoakSamples(samples);
+    analysis.summary.biomeTransitions = end.chunkIndex - samples[0].chunkIndex;
+    analysis.summary.biomeCycles = Math.floor(analysis.summary.biomeTransitions / 4);
+    analysis.summary.biomes = [...new Set(samples.map(sample => sample.biome))];
+    analysis.summary.maxActiveChunks = Math.max(...samples.map(sample => sample.activeChunkCount));
+    analysis.summary.maxRopeSeamGap = Math.max(...samples.map(sample => sample.maxRopeSeamGap));
     console.log(JSON.stringify(analysis.summary));
     assert.deepEqual(errors, [], 'Unexpected page errors');
     assert.deepEqual(network, [], 'Unexpected HTTP(S) requests');
     assert.equal(end.state, 'playing', `Run ended at ${end.elapsed.toFixed(2)}s: ${end.cause ?? end.state}`);
     assert.ok(end.elapsed >= seconds && analysis.summary.distance > 0, 'Run did not reach the requested duration and make forward progress');
+    if (analysis.summary.distance >= 2048) assert.ok(analysis.summary.rebases > 0, 'Expected the rendered soak to rebase');
     assert.ok(analysis.ok, `Soak analysis failed:\n${analysis.failures.join('\n')}`);
     console.log('PASS: Offline rendered soak completed with no sustained growth detected');
   } finally {

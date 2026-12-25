@@ -33,7 +33,7 @@ async function cross(page, until, tick = () => delay(72), watch, demo = false) {
       const nudge = demo && sample.elapsed >= 1.95 && sample.elapsed < 2.9 ?
         (sample.elapsed < 2.46 ? 'a' : 'd') : '';
       held = await balance(page, held, sample, nudge);
-      watch?.({sample, held});
+      if (watch) await watch({sample, held});
       await tick();
       sample = await state(page);
     }
@@ -44,8 +44,64 @@ async function cross(page, until, tick = () => delay(72), watch, demo = false) {
   }
 }
 
+async function driveUntil(page, key, done, { releaseKey = false } = {}) {
+  const deadline = Date.now() + 15000;
+  let held = '', sample = await state(page);
+  await page.keyboard.down(key);
+  try {
+    do {
+      assert.equal(sample.state, 'playing');
+      if (Date.now() > deadline) throw new Error('Timed out driving with ' + key);
+      held = await balance(page, held, sample);
+      await delay(45);
+      sample = await state(page);
+    } while (!done(sample));
+    return sample;
+  } finally {
+    if (releaseKey) await page.keyboard.up(key);
+    if (held) await page.keyboard.up(held);
+  }
+}
+
+function checkWorld(sample) {
+  const expectedIndex = Math.floor((3 + sample.distance) / 100);
+  assert.equal(sample.chunkIndex, expectedIndex);
+  const biomes = ['urban', 'forest', 'valley', 'foggy-mountains'];
+  assert.equal(sample.biome, biomes[((expectedIndex % 4) + 4) % 4]);
+  assert.equal(sample.activeChunkCount, 4);
+  assert.ok(sample.maxRopeSeamGap < 1e-6, 'Visible rope seam gap: ' + sample.maxRopeSeamGap);
+  assert.ok(Math.abs(sample.playerLocalZ) < 2048);
+  assert.ok(Math.abs(sample.originMeters - sample.playerLocalZ - (3 + sample.distance)) < 1e-6);
+}
+
+async function checkRebase() {
+  const [{Scene}, {FloatingOrigin}, {DistanceTracker}, {Pool}, {ResourceTracker}, {ChunkManager}] =
+    await Promise.all(['three', './src/core/FloatingOrigin.js', './src/core/DistanceTracker.js',
+      './src/core/Pool.js', './src/core/ResourceTracker.js', './src/world/ChunkManager.js'].map(specifier => import(specifier)));
+  const origin = new FloatingOrigin();
+  const distance = new DistanceTracker();
+  const chunks = new ChunkManager({scene: new Scene(), pool: new Pool(), resources: new ResourceTracker(), origin});
+  let rebases = 0;
+  origin.onRebase(offset => { rebases++; chunks.rebase(offset); });
+  const update = meters => {
+    distance.advance(meters);
+    const playerLocalZ = origin.update(origin.toLocalZ(3 + distance.distance));
+    chunks.update(playerLocalZ);
+    checkWorld({distance: distance.distance, originMeters: origin.originMeters, playerLocalZ, ...chunks.stats(playerLocalZ)});
+    return playerLocalZ;
+  };
+  assert.equal(update(2044), -2047);
+  assert.equal(update(1), 0);
+  assert.equal(rebases, 1);
+  assert.equal(update(-50), 50);
+  assert.equal(distance.distance, 1995);
+  assert.equal(distance.maxDistance, 2045);
+  console.log('PASS: Actual origin and chunks rebase at 2048 m without changing current or best course distance');
+}
+
 async function main() {
   const mode = process.argv[2];
+  if (mode === 'endless') await checkRebase();
   mkdirSync('proof', { recursive: true });
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH,
@@ -84,7 +140,7 @@ async function main() {
         await page.screenshot({ path: 'proof/gameplay.png' });
         console.log('PASS: Saved active gameplay screenshot to proof/gameplay.png');
       }
-      await page.keyboard.down('s');
+      await driveUntil(page, 's', sample => sample.speed === 0, { releaseKey: true });
       let held = '', braking = await state(page);
       while (braking.state === 'playing') {
         held = await balance(page, held, braking);
@@ -92,7 +148,6 @@ async function main() {
         braking = await state(page);
       }
       if (held) await page.keyboard.up(held);
-      await page.keyboard.up('s');
       assert.equal(braking.cause, 'strain');
       assert.equal(braking.speed, 0);
       await page.getByRole('heading', {name:'The rope snapped'}).waitFor();
@@ -113,13 +168,33 @@ async function main() {
         console.log('PASS: Holding W past the safe pace causes a speed-related fall');
       }
     } else if (mode === 'endless') {
-      const running = await cross(page, 52);
+      const seen = new Set();
+      let screenshot = false;
+      const running = await cross(page, 52, undefined, async ({sample}) => {
+        checkWorld(sample);
+        seen.add(sample.biome);
+        if (!screenshot && sample.biome === 'forest' && sample.distance > 120) {
+          await page.screenshot({ path: 'proof/gameplay-forest.png' });
+          screenshot = true;
+        }
+      });
       assert.equal(running.state, 'playing');
       assert.ok(running.distance > 200, `Expected >200 m, reached ${running.distance}`);
       assert.equal(running.distance, running.maxDistance);
+      assert.deepEqual([...seen], ['urban', 'forest', 'valley']);
+      assert.ok(screenshot);
       await page.waitForFunction(distance => window.__wireStats.distance > distance + 1, running.distance);
       assert.ok(Number.parseInt(await page.locator('#distance').textContent(), 10) > 200);
       console.log('PASS: Run remains active and distance keeps increasing past 200 m');
+      console.log('PASS: Biomes change at 100 m boundaries, four chunks stay active, rope seams stay closed; saved proof/gameplay-forest.png');
+      const reversed = await driveUntil(page, 's', sample => sample.distance < 196 && sample.speed < -2.4, { releaseKey: true });
+      checkWorld(reversed);
+      assert.equal(reversed.biome, 'forest');
+      assert.ok(reversed.maxDistance > running.distance);
+      assert.ok(reversed.strain < .01);
+      const forward = await driveUntil(page, 'w', sample => sample.distance > reversed.distance + 1 && sample.speed > 0, { releaseKey: true });
+      assert.equal(forward.maxDistance, reversed.maxDistance);
+      console.log('PASS: S reverses across a seam at a safe pace; W returns forward; run best stays unchanged');
       await page.keyboard.press('r');
       assert.equal((await state(page)).maxDistance, 0);
       await page.keyboard.down('a');
@@ -139,5 +214,5 @@ async function main() {
     await browser.close();
   }
 }
-module.exports = { cross, softwareWebGL };
+module.exports = { checkWorld, cross, softwareWebGL };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

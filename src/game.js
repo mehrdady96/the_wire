@@ -1,4 +1,5 @@
 const maxSpeed = 8.3, slowSpeed = 2.4, fastSpeed = 5.9, cruiseSpeed = 4.2;
+const reverseDelay = .3;
 const leanLimit = .49;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const approach = (value, target, maxChange) => value + clamp(target - value, -maxChange, maxChange);
@@ -21,7 +22,7 @@ export function createGame({ distance, onReset, onSnap }) {
   const leanMarker = get('lean-mark'), speedMarker = get('speed-mark'), strainFill = get('strain-fill');
   const keys = new Set();
   const inputCodes = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyR', 'Enter']);
-  let state, speed, lean, leanRate, strain, rush, steps, elapsed, falling, fallSide, cause;
+  let state, speed, lean, leanRate, strain, rush, steps, elapsed, falling, fallSide, cause, stoppedWithS;
 
   function setState(next) {
     state = document.body.dataset.state = next;
@@ -41,7 +42,7 @@ export function createGame({ distance, onReset, onSnap }) {
 
   function resetRun(next = 'playing') {
     onReset();
-    speed = leanRate = strain = rush = elapsed = falling = 0;
+    speed = leanRate = strain = rush = elapsed = falling = stoppedWithS = 0;
     lean = -.033;
     steps = .55;
     fallSide = 1;
@@ -68,14 +69,22 @@ export function createGame({ distance, onReset, onSnap }) {
     }
     if (state !== 'playing') return;
     elapsed += dt;
-    if (keys.has('KeyS')) speed = approach(speed, 0, 5.6 * dt);
-    else if (keys.has('KeyW')) speed = approach(speed, maxSpeed, 3.3 * dt);
-    else if (speed > 0) speed = approach(speed, Math.min(cruiseSpeed, speed), 2.1 * dt);
+    if (keys.has('KeyS')) {
+      if (speed > 0) speed = approach(speed, 0, 5.6 * dt);
+      else if (speed < 0 || (stoppedWithS += dt) >= reverseDelay) {
+        speed = approach(speed, -cruiseSpeed, 3.3 * dt);
+      }
+    } else {
+      stoppedWithS = 0;
+      if (keys.has('KeyW')) speed = approach(speed, speed < 0 ? 0 : maxSpeed, (speed < 0 ? 5.6 : 3.3) * dt);
+      else if (Math.abs(speed) > cruiseSpeed) speed = approach(speed, Math.sign(speed) * cruiseSpeed, 2.1 * dt);
+    }
 
-    const slow = speed < slowSpeed;
-    strain = clamp(strain + (slow ? .13 + .088 * (1 - speed / slowSpeed) : -.28) * dt, 0, 1);
-    const fast = speed > fastSpeed;
-    rush = clamp(rush + (fast ? .47 + (speed - fastSpeed) * .18 : -.95) * dt, 0, 1);
+    const pace = Math.abs(speed);
+    const slow = pace < slowSpeed;
+    strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowSpeed) : -.28) * dt, 0, 1);
+    const fast = pace > fastSpeed;
+    rush = clamp(rush + (fast ? .47 + (pace - fastSpeed) * .18 : -.95) * dt, 0, 1);
     const wind = .22 * Math.sin(elapsed * .98 + .8) + .135 * Math.sin(elapsed * 1.79 + 1.2) +
       .10 * Math.sin(elapsed * .33 + .3) + rush * (.65 + .20 * Math.sin(elapsed * 12));
     const balance = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
@@ -95,9 +104,10 @@ export function createGame({ distance, onReset, onSnap }) {
     leanMarker.style.left = (50 + relativeLean * 50) + '%';
     updateText(leanText, relativeLean < -.15 ? 'Left' : relativeLean > .15 ? 'Right' : 'Centered');
     balancePanel.dataset.warning = Math.abs(relativeLean) > .64;
-    speedMarker.style.left = (100 * speed / maxSpeed) + '%';
-    updateText(speedText, speed < slowSpeed ? 'Too slow' : speed > fastSpeed ? 'Too fast' : 'Good pace');
-    speedPanel.dataset.warning = speed < slowSpeed || speed > fastSpeed;
+    const pace = Math.abs(speed);
+    speedMarker.style.left = (100 * pace / maxSpeed) + '%';
+    updateText(speedText, pace < slowSpeed ? 'Too slow' : pace > fastSpeed ? 'Too fast' : 'Good pace');
+    speedPanel.dataset.warning = pace < slowSpeed || pace > fastSpeed;
     strainFill.style.width = (100 * strain) + '%';
     updateText(strainText, Math.round(strain * 100) + '%');
     strainPanel.dataset.warning = strain > .65;

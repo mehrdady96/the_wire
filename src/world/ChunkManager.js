@@ -53,6 +53,28 @@ export class ChunkManager {
     return BIOMES[((index % BIOMES.length) + BIOMES.length) % BIOMES.length];
   }
 
+  /** @param {number} playerLocalZ Player Z after rebasing. */
+  stats(playerLocalZ) {
+    const chunkIndex = Math.floor((this.origin.originMeters - playerLocalZ) / CHUNK_METERS);
+    let maxRopeSeamGap = 0;
+    for (const [index, { root, rope }] of this.#active) {
+      const neighbor = this.#active.get(index + 1);
+      if (!neighbor) continue;
+      const a = rope.geometry.getAttribute('position');
+      const b = neighbor.rope.geometry.getAttribute('position');
+      const ringSize = rope.geometry.parameters.radialSegments + 1;
+      for (let j = 0; j < ringSize; j++) {
+        const i = a.count - ringSize + j;
+        maxRopeSeamGap = Math.max(maxRopeSeamGap, Math.hypot(
+          a.getX(i) - b.getX(j),
+          a.getY(i) - b.getY(j),
+          (root.position.z - neighbor.root.position.z) + (a.getZ(i) - b.getZ(j)),
+        ));
+      }
+    }
+    return { chunkIndex, biome: this.biomeForIndex(chunkIndex), activeChunkCount: this.#active.size, maxRopeSeamGap };
+  }
+
   #load(index) {
     const startMeters = index * CHUNK_METERS;
     const biome = this.biomeForIndex(index);

@@ -1,6 +1,6 @@
 # Endless mode interfaces
 
-This branch prepares the existing Three.js game for three parallel implementations. It removes the finish line but still renders a temporary rope and city preview. The chunk manager and rebasing are stubs, and the pool allocates on every acquisition; this is not yet a streaming or memory-bounded implementation.
+The existing Three.js game integrates the three subsystems below. The walker and camera follow a streamed rope with no finish line.
 
 ## File ownership
 
@@ -18,7 +18,7 @@ Keep tests in your own directory. Request any changes to the shared contracts, i
 - Course meters are absolute JavaScript numbers, increasing forward along the rope. The renderer uses negative Z as forward. `DistanceTracker.distance` is signed progress from the starting point, and `maxDistance` is the largest progress reached since reset. `advance(meters)` takes a signed movement delta; rebasing never calls it. The initial course offset is `START_METERS` (3 m), so the HUD starts at zero while the player starts on the rope.
 - `FloatingOrigin.originMeters` is the course coordinate represented by local Z = 0. `toLocalZ(courseMeters)` returns `originMeters - courseMeters`. If `abs(playerLocalZ)` meets `threshold` (2,048 m by default), `update(playerLocalZ)` rebases, synchronously notifies listeners, and returns the rebased player Z. It decreases `originMeters` by the signed local offset; listeners subtract that same offset from their retained local Z positions. `onRebase(listener)` returns an unsubscribe function. `reset()` restores the initial origin using the same notification contract.
 - Register retained world roots with `onRebase` through integration; shift only the roots, not their children. The walker and camera are recomputed from rebased local Z every frame so they must not also be shifted. Chunk identities, deterministic seeds, and HUD distances must not change across a rebase.
-- This handoff preserves the original W acceleration/coasting and S braking. To enable reverse in integration, keep those bindings: S first brakes forward motion, then sustained S can move backward within the retained rope, with W returning to forward motion. The streaming window and distance tracker must accept decreasing course positions; balance and pace rules continue to use speed magnitude. Do not impose a forward course limit. Reverse input itself is not added on this interface branch.
+- W still accelerates and S still brakes. Sustained S after stopping walks backward on the retained rope; W brakes reverse motion before returning forward. The streaming window and distance tracker accept decreasing course positions, while balance and pace rules use speed magnitude.
 
 ## Chunk streaming (A)
 
@@ -35,7 +35,7 @@ Keep tests in your own directory. Request any changes to the shared contracts, i
 
 ## Integration hooks
 
-1. `src/main.js` constructs the four core services and the chunk manager, and registers `rebasePreview` and `chunks.rebase` with the origin before starting the loop.
+1. `src/main.js` constructs the four core services and the chunk manager. It only registers `chunks.rebase` with the origin before starting the loop.
 2. Game simulation runs at a fixed timestep. `src/game.js` advances `DistanceTracker` with the signed movement delta and reads it for both HUD values. After stepping, `src/main.js` computes course meters, calls `origin.update(origin.toLocalZ(courseMeters))`, then `chunks.update(playerLocalZ)`. It passes the rebased position and `chunks.ropeHeightAt(courseMeters)` to the existing walker/camera renderer.
-3. On a new run, `src/main.js` resets chunks, origin and distance and shows the rope. On a strain failure it hides the preview and streamed rope. When chunk streaming is integrated, remove the preview environment from `src/scene.js` without changing the character or camera.
-4. After rendering, `main.js` records the frame timestamp. The stats getter samples live renderer, scene and pool counts on demand; the game loop does not traverse scene objects every frame for diagnostics.
+3. On a new run, `src/main.js` resets chunks, origin and distance, then streams the initial window. On a strain failure it hides the streamed rope.
+4. After rendering, `main.js` records the frame timestamp. The stats getter samples live renderer, scene and pool counts, chunk index/biome, active chunk count and maximum vertex gap between active rope segments on demand.

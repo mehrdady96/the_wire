@@ -1,9 +1,10 @@
 {
   "name": "the-wire",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "python3 build.py",
-    "test": "node verify.cjs play && node verify.cjs endless",
+    "test": "node --test && node verify.cjs play && node verify.cjs endless",
     "soak": "node tools/soak.cjs"
   },
   "devDependencies": {

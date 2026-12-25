@@ -229,12 +229,14 @@ async function main() {
           const sustained = await driveUntil(page, 'w', sample => {
             if (sample.speed !== maxForwardSpeed) return false;
             fullSpeedSince ??= sample.elapsed;
-            return sample.elapsed >= fullSpeedSince + 4;
+            return sample.elapsed >= fullSpeedSince + 6;
           });
           assert.equal(sustained.state, 'playing');
           assert.equal(sustained.speed, maxForwardSpeed);
-          assert.equal(await page.locator('#speed-label').textContent(), 'Too fast');
+          assert.equal(await page.locator('#speed-label').textContent(), 'Fast – harder to balance');
           console.log('PASS: Active balancing sustains full speed despite the speed warning');
+          await page.screenshot({ path: 'proof/full-speed.png' });
+          console.log('PASS: Saved full-speed screenshot to proof/full-speed.png');
           await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
           const unbalanced = await state(page);
           assert.equal(unbalanced.cause, 'balance');

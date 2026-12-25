@@ -1,6 +1,6 @@
 # The Wire
 
-Walk an endless tightrope through skyscrapers, forests, valleys and foggy mountains. Go too fast or lean too far and you'll fall; stay too slow and the rope will snap.
+Walk an endless tightrope through skyscrapers, forests, valleys and foggy mountains. Lean too far and you'll fall; going fast makes balancing harder; stay too slow and the rope will snap.
 
 Open [`the-wire.html`](the-wire.html) in a desktop browser with WebGL. It contains the game and Three.js and works offline without a local server.
 

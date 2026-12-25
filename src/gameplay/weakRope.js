@@ -1,7 +1,7 @@
 export const WEAK_ROPE_CONFIG = Object.freeze({
   sectionLength: 8,
   initialIntegrity: 1,
-  deteriorationRate: .6,
+  deteriorationRate: 1 / 3,
   spawnFrequency: .35,
   warningDuration: 1.5,
   reverseDrainMultiplier: .55,

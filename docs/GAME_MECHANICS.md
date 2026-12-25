@@ -12,13 +12,13 @@
 
 ## Challenge 01 — Weak Rope Sections
 
-Weak rope is thinner, frayed, and worn. The HUD warns before entry and shows remaining integrity while on the section. At zero integrity the rope snaps. A fresh section still snaps after about 3.0 s at forward cruise (361 steps at 120 Hz). At the default 6.3 m/s cruise, crossing 8 m takes about 1.27 s, leaving about 58% integrity. Speeding up reduces exposure time and drain; a steady pace below about 3.7 m/s still snaps before the far end at the default settings. Stalling still snaps the rope, in about 1.5 s from full integrity. Placement is deterministic for the course seed, including on reverse and after rebasing. There are no weak sections in the first 100 course meters.
+Weak rope is thinner, frayed, and worn. The HUD warns before entry and shows remaining integrity while on the section. At zero integrity the rope snaps. A fresh section snaps after about 5.0 s of exposure at forward cruise (600 steps at 120 Hz). At the default 6.3 m/s cruise, crossing 8 m takes about 1.27 s, leaving about 75% integrity. Speeding up reduces exposure time and drain; a steady forward pace below about 2.55 m/s can still snap the rope before the far end at the default settings. Stalling doubles the cruise drain and snaps the rope in about 2.5 s from full integrity. Placement is deterministic for the course seed, including on reverse and after rebasing. There are no weak sections in the first 100 course meters.
 
 | `WEAK_ROPE_CONFIG` setting | Playtest default |
 | --- | --- |
 | `sectionLength` | 8 m |
 | `initialIntegrity` | 1.0 on a 0–1 scale |
-| `deteriorationRate` | 1/3 integrity/s at forward cruise (about 3 s to break); base rate before speed and direction adjustments |
+| `deteriorationRate` | 1/5 integrity/s at forward cruise (about 5 s to break); base rate before speed and direction adjustments |
 | `spawnFrequency` | 35% per eligible 100 m chunk |
 | `warningDuration` | 1.5 s of approach time |
-| `reverseDrainMultiplier` | 0.55 while moving backward. At the default 6.3 m/s reverse cap, a full crossing leaves about 77% integrity. |
+| `reverseDrainMultiplier` | 0.55 while moving backward. At the default 6.3 m/s reverse cap, a full crossing leaves about 86% integrity. |

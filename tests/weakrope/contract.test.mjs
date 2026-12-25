@@ -24,7 +24,7 @@ test('weak-rope defaults expose the playtest tunables', () => {
     ['deteriorationRate', 'initialIntegrity', 'reverseDrainMultiplier', 'sectionLength', 'spawnFrequency', 'warningDuration']);
   assert.ok(Object.values(WEAK_ROPE_CONFIG).every(value => Number.isFinite(value) && value > 0));
   assert.ok(Object.isFrozen(WEAK_ROPE_CONFIG));
-  assert.equal(deteriorationRate, 1 / 3);
+  assert.equal(deteriorationRate, 1 / 5);
   assert.equal(reverseDrainMultiplier, .55);
 });
 
@@ -125,9 +125,9 @@ test('warnings can see sections in neighboring chunks, including sections ending
   assert.equal(state.update(dt, backward.end + reach, -cruiseSpeed).warning, true);
 });
 
-test('a fresh section breaks after about 3 s at cruise pace and 1.5 s when stalled', () => {
+test('a fresh section breaks after about 5 s at cruise pace and 2.5 s when stalled', () => {
   const { start } = findSection();
-  for (const [speed, expectedSteps] of [[cruiseSpeed, 361], [0, 181]]) {
+  for (const [speed, expectedSteps] of [[cruiseSpeed, 600], [0, 301]]) {
     const state = new WeakRopeState(seed);
     let steps = 1;
     while (!state.update(dt, start + 1, speed).broken && steps < 1000) steps++;
@@ -144,6 +144,7 @@ test('forward cruise drains at the configured rate and reverse drain is reduced'
   const slowReverse = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed / 2).integrity;
   const reverseCruise = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed).integrity;
   const fast = new WeakRopeState(seed).update(.5, entry, maxForwardSpeed).integrity;
+  assert.equal(slowForward, initialIntegrity - deteriorationRate * 1.5 * .5);
   assert.ok(slowForward < cruise && cruise < fast);
   assert.ok(slowReverse < reverseCruise && reverseCruise > cruise);
   assert.equal(slowReverse, initialIntegrity - (initialIntegrity - slowForward) * reverseDrainMultiplier);
@@ -159,7 +160,8 @@ test('the default section breaks a slow crossing but survives one at cruise pace
     }
     return state.update(dt, speed > 0 ? end : start - .01, speed).broken;
   };
-  assert.equal(cross(3), true);
+  assert.equal(cross(2.5), true);
+  assert.equal(cross(3), false);
   assert.equal(cross(cruiseSpeed), false);
   assert.equal(cross(overspeedThreshold), false);
   assert.equal(cross(maxForwardSpeed), false);
@@ -184,7 +186,7 @@ test('stalling breaks at zero, break latches outside, and reset keeps the seed a
   const state = new WeakRopeState(seed);
   const status = state.update(0, start, 0);
   assert.deepEqual(status, { integrity: initialIntegrity, warning: false, broken: false });
-  assert.strictEqual(state.update(2, start, 0), status);
+  assert.strictEqual(state.update(2.5, start, 0), status);
   assert.deepEqual(status, { integrity: 0, warning: false, broken: true });
   assert.deepEqual(state.update(dt, end + .01, cruiseSpeed), { integrity: null, warning: false, broken: true });
   assert.deepEqual(state.update(dt, start, cruiseSpeed), { integrity: 0, warning: false, broken: true });

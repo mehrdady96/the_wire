@@ -23,6 +23,8 @@ test('weak-rope defaults expose the playtest tunables', () => {
     ['deteriorationRate', 'initialIntegrity', 'reverseDrainMultiplier', 'sectionLength', 'spawnFrequency', 'warningDuration']);
   assert.ok(Object.values(WEAK_ROPE_CONFIG).every(value => Number.isFinite(value) && value > 0));
   assert.ok(Object.isFrozen(WEAK_ROPE_CONFIG));
+  assert.equal(deteriorationRate, .6);
+  assert.equal(reverseDrainMultiplier, .55);
 });
 
 test('the first 100 course meters remain clear', () => {
@@ -136,7 +138,7 @@ test('forward cruise drains at the configured rate and reverse drain is reduced'
   assert.equal(slowReverse, initialIntegrity - (initialIntegrity - slowForward) * reverseDrainMultiplier);
 });
 
-test('the default section breaks at cruise and at the top of the safe band, but not at a risky sprint', () => {
+test('the default section breaks at cruise but survives a crossing at the top of the safe band or faster', () => {
   const { start, end } = findSection();
   const cross = speed => {
     const state = new WeakRopeState(seed);
@@ -147,7 +149,7 @@ test('the default section breaks at cruise and at the top of the safe band, but 
     return state.update(dt, speed > 0 ? end : start - .01, speed).broken;
   };
   assert.equal(cross(cruiseSpeed), true);
-  assert.equal(cross(5.9), true);
+  assert.equal(cross(5.9), false);
   assert.equal(cross(6.5), false);
   assert.equal(cross(-6.5), false);
 });

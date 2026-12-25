@@ -9,13 +9,13 @@
 
 ## Challenge 01 — Weak Rope Sections
 
-Weak rope is thinner, frayed, and worn. The HUD warns before entry and shows remaining integrity while on the section. At zero integrity the rope snaps. Forward cruising is not enough for a full crossing: speed up to reduce exposure time while balancing against overspeed. Stalling still snaps the rope. Placement is deterministic for the course seed, including on reverse and after rebasing. There are no weak sections in the first 100 course meters.
+Weak rope is thinner, frayed, and worn. The HUD warns before entry and shows remaining integrity while on the section. At zero integrity the rope snaps. At a forward cruise of 4.2 m/s, a fresh section snaps after about 1.67 s, short of the 1.90 s needed to cross 8 m. Speeding up reduces exposure time: a steady 5.9 m/s can cross without entering overspeed. Stalling still snaps the rope, in about 0.83 s from full integrity. Placement is deterministic for the course seed, including on reverse and after rebasing. There are no weak sections in the first 100 course meters.
 
 | `WEAK_ROPE_CONFIG` setting | Playtest default |
 | --- | --- |
 | `sectionLength` | 8 m |
 | `initialIntegrity` | 1.0 on a 0–1 scale |
-| `deteriorationRate` | 0.75 integrity/s at forward cruise |
+| `deteriorationRate` | 0.60 integrity/s at forward cruise; base rate before speed and direction adjustments |
 | `spawnFrequency` | 35% per eligible 100 m chunk |
 | `warningDuration` | 1.5 s of approach time |
-| `reverseDrainMultiplier` (pending follow-up) | 0.55 while moving backward. At 4.2 m/s in reverse, a full crossing is survivable; the reverse cap and forward drain are unchanged. |
+| `reverseDrainMultiplier` | 0.55 while moving backward. At the unchanged 4.2 m/s reverse cap, a full crossing is survivable. |

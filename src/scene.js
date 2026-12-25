@@ -1,11 +1,11 @@
-'use strict';
+import * as THREE from 'three';
 
 const world = document.querySelector('#world');
-const scene = new THREE.Scene();
+export const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x98a3b4);
 scene.fog = new THREE.FogExp2(0x98a3b4, .009);
 const camera = new THREE.PerspectiveCamera(57, innerWidth / innerHeight, .07, 650);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+export const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 world.append(renderer.domElement);
@@ -13,8 +13,11 @@ window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  if (document.body.dataset.state === undefined) renderScene();
 });
+
+const previewRoot = new THREE.Group();
+scene.add(previewRoot);
+export const START_METERS = 3;
 
 let seed = 2771;
 const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -24,7 +27,7 @@ const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const ballGeo = new THREE.SphereGeometry(1, 12, 9);
 const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
 const Y = new THREE.Vector3(0, 1, 0);
-function shape(geo, mat, x, y, z, sx, sy, sz, parent = scene) {
+function shape(geo, mat, x, y, z, sx, sy, sz, parent = previewRoot) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(sx, sy, sz);
   mesh.position.set(x, y, z);
@@ -122,7 +125,6 @@ function tower(x, z, w, d, top, profile, detailed = true) {
   }
 }
 
-const LENGTH = 164;
 tower(-17.4, -14, 18, 43, 11, 0);
 tower(17.2, -27, 19, 31, -3, 1);
 tower(-24, -71, 25, 35, -12, 2);
@@ -135,60 +137,48 @@ for (let band = 0; band < 4; band++) for (let lane = 0; lane < 13; lane++) {
   if (Math.abs(x) < (band < 3 ? 44 : 20)) continue;
   tower(x, z, mix(16, 26, rand()), mix(18, 31, rand()), mix(-46, 31, rand()), lane % 5, band < 3);
 }
-box([wall(2, 17, 125), wall(2, 17, 125), roof, roof, wall(0, 16, 125), wall(0, 16, 125)],
-  0, -63, -LENGTH - 8.7, 16, 125, 17.4);
-box(rim, 0, -.43, -LENGTH - 4.4, 11, .25, 8.8);
 box(concrete, 0, -2.15, 4.5, 15, 3.8, 9);
 box(rim, 0, -.3, 4.5, 15.2, .28, 9);
-for (const end of [0, LENGTH]) {
-  const z = -end + (end === 0 ? .22 : -.32);
-  for (const x of [-.64, .64]) {
-    box(metal, x, .26, z, .16, 1.22, .21);
-    box(amber, x, .83, z, .13, .08, .13);
-  }
-  rod(metal, [-.64,.11,z], [.64,.11,z], .065);
+for (const x of [-.64, .64]) {
+  box(metal, x, .26, .22, .16, 1.22, .21);
+  box(amber, x, .83, .22, .13, .08, .13);
 }
-for (const s of [-1, 1]) {
-  rod(rim, [s * 2.2, .7, -LENGTH - 1], [s * 2.2, .7, -LENGTH - 7], .055);
-  for (const k of [1, 4, 7]) rod(rim, [s * 2.2, -.3, -LENGTH - k], [s * 2.2, .72, -LENGTH - k], .05);
-}
-box(concrete, -.1, 1.28, -LENGTH - 9, 4.3, 3.5, 3);
-box(metal, 0, .87, -LENGTH - 7.45, 1.35, 2.65, .09);
-box(amber, 0, 2.4, -LENGTH - 7.40, .72, .11, .09);
+rod(metal, [-.64,.11,.22], [.64,.11,.22], .065);
 
-const wireHeight = distance => -.93 * Math.sin(Math.PI * distance / LENGTH);
+const PREVIEW_ROPE_LENGTH = 164;
+const WRAP_SPACING = 3.4;
 const rope = new THREE.Group();
-scene.add(rope);
+previewRoot.add(rope);
 class Cable extends THREE.Curve {
   constructor(start, end) { super(); this.start = start; this.end = end; }
   getPoint(t, target = new THREE.Vector3()) {
     const d = mix(this.start, this.end, t);
-    return target.set(0, wireHeight(d), -d);
+    return target.set(0, 0, -d);
   }
 }
 const hemp = material(0x8b7356);
 const twine = [material(0x564437), material(0xaa8a67), material(0x7a644f)];
 const wraps = [material(0x973e36), material(0x3f5b76)];
-rope.add(new THREE.Mesh(new THREE.TubeGeometry(new Cable(0, LENGTH), 120, .113, 10), hemp));
+rope.add(new THREE.Mesh(new THREE.TubeGeometry(new Cable(0, PREVIEW_ROPE_LENGTH), 120, .113, 10), hemp));
 for (let strand = 0; strand < 3; strand++) {
   const points = [];
   for (let i = 0; i <= 1450; i++) {
-    const d = LENGTH * i / 1450;
+    const d = PREVIEW_ROPE_LENGTH * i / 1450;
     const a = d * 16 + strand * Math.PI * 2 / 3;
-    points.push(Math.cos(a) * .104, wireHeight(d) + Math.sin(a) * .104, -d);
+    points.push(Math.cos(a) * .104, Math.sin(a) * .104, -d);
   }
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   rope.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: twine[strand].color })));
 }
 for (let i = 0; i < 48; i++) {
-  const d = i * 3.4 + 1.9;
+  const d = i * WRAP_SPACING + 1.9;
   rope.add(new THREE.Mesh(new THREE.TubeGeometry(new Cable(d, d + .17), 2, .122, 10), wraps[i % 2]));
 }
 const frays = [];
 for (let i = 0; i < 430; i++) {
-  const d = rand() * LENGTH, a = rand() * Math.PI * 2, l = mix(.022, .082, rand());
-  const x = Math.cos(a), y = Math.sin(a), h = wireHeight(d);
-  frays.push(x * .10, h + y * .10, -d, x * (.10 + l), h + y * (.10 + l), -d + mix(-.09, .09, rand()));
+  const d = rand() * PREVIEW_ROPE_LENGTH, a = rand() * Math.PI * 2, l = mix(.022, .082, rand());
+  const x = Math.cos(a), y = Math.sin(a);
+  frays.push(x * .10, y * .10, -d, x * (.10 + l), y * (.10 + l), -d + mix(-.09, .09, rand()));
 }
 rope.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',
   new THREE.Float32BufferAttribute(frays, 3)), new THREE.LineBasicMaterial({ color: 0xb7a288 })));
@@ -208,7 +198,7 @@ for (let i = 0; i < 25; i++) {
   const patch = new THREE.Sprite(mistMat);
   patch.position.set(mix(-76, 76, rand()), mix(-47, -12, rand()), mix(-215, -22, rand()));
   patch.scale.set(mix(20, 54, rand()), mix(7, 16, rand()), 1);
-  scene.add(patch);
+  previewRoot.add(patch);
 }
 
 const walker = new THREE.Group();
@@ -283,11 +273,23 @@ for (const s of [-1, 1]) {
   rod(twine[0], [s * 1.78, 1.1, -.04], [s * 1.88, .80, .02], .018, body);
 }
 
-const START = 3.0;
 const cameraTarget = new THREE.Vector3();
-function renderScene(distance = START, lean = -.033, steps = .55, clock = .7, fall = 0, fallSide = 1) {
-  const ground = wireHeight(distance) + .112;
-  walker.position.set(fallSide * fall * .31, ground - fall * fall * .94, -distance - fall * .22);
+
+export function setPreviewRopeVisible(visible) {
+  rope.visible = visible;
+}
+
+export function rebasePreview(offsetZ) {
+  previewRoot.position.z -= offsetZ;
+}
+
+export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling: fall, fallSide }) {
+  const playerZInPreview = playerLocalZ - previewRoot.position.z;
+  const previewStep = WRAP_SPACING * 2;
+  rope.position.z = -Math.max(0, Math.floor((-playerZInPreview - 32) / previewStep)) * previewStep;
+  const clock = elapsed + .7;
+  const ground = ropeY + .112;
+  walker.position.set(fallSide * fall * .31, ground - fall * fall * .94, playerLocalZ - fall * .22);
   body.rotation.z = -lean - fall * .42 * fallSide;
   body.position.y = .015 * Math.cos(steps * 2);
   legs.forEach(({thigh, shin}, i) => {
@@ -308,9 +310,9 @@ function renderScene(distance = START, lean = -.033, steps = .55, clock = .7, fa
   });
   const back = camera.aspect < 1 ? 7.7 : 4.45;
   camera.position.set(.22 + lean * .14 + fallSide * Math.min(fall, 1) * .45,
-    ground + 2.69 - Math.min(2.8, fall * fall * .28), -distance + back);
+    ground + 2.69 - Math.min(2.8, fall * fall * .28), playerLocalZ + back);
   cameraTarget.set(lean * .19 + fallSide * Math.min(fall, 1) * .9,
-    ground + .60 - Math.min(5, fall * fall * .55), -distance - 8);
+    ground + .60 - Math.min(5, fall * fall * .55), playerLocalZ - 8);
   camera.lookAt(cameraTarget);
   renderer.render(scene, camera);
 }

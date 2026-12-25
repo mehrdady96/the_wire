@@ -1,14 +1,13 @@
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
 
 const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
-  accel, brake, coast } = PLAYER_SPEED_CONFIG;
+  accel, brake, coast, highSpeedSwayStrength } = PLAYER_SPEED_CONFIG;
 const reverseDelay = .3;
 const leanLimit = .49;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const approach = (value, target, maxChange) => value + clamp(target - value, -maxChange, maxChange);
 const messages = {
   balance: ['You lost your balance', 'Tap A or D against the lean before the pole tips too far.'],
-  speed: ['Too much speed', 'Release W in the safe band to coast, or press S to brake.'],
   strain: ['The rope snapped', 'Get up to speed and keep moving to take strain off the rope.'],
   weakRope: ['The weak rope snapped', 'Pick up speed before entering a frayed section to cross before it gives way.'],
 };
@@ -93,10 +92,9 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     const slow = pace < slowStrainThreshold;
     strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowStrainThreshold) : -.28) * dt, 0, 1);
     const excess = overspeedExcess(pace);
-    const fast = excess > 0;
-    rush = clamp(rush + (fast ? .47 + excess * .18 : -.95) * dt, 0, 1);
+    rush = clamp(rush + (excess > 0 ? .47 + excess * .18 : -.95) * dt, 0, 1);
     const wind = .22 * Math.sin(elapsed * .98 + .8) + .135 * Math.sin(elapsed * 1.79 + 1.2) +
-      .10 * Math.sin(elapsed * .33 + .3) + rush * (.65 + .20 * Math.sin(elapsed * 12));
+      .10 * Math.sin(elapsed * .33 + .3) + rush * highSpeedSwayStrength * (.65 + .20 * Math.sin(elapsed * 12));
     const balance = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     leanRate += (lean * .66 + wind + balance * 1.9 - leanRate * 2.25) * dt;
     lean += leanRate * dt;
@@ -106,8 +104,7 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     steps += meters * 1.32;
     if (weakStatus.broken) fall('weakRope');
     else if (strain >= 1) fall('strain');
-    else if (rush >= 1) fall('speed');
-    else if (Math.abs(lean) >= leanLimit) fall(fast ? 'speed' : 'balance');
+    else if (Math.abs(lean) >= leanLimit) fall('balance');
   }
 
   function drawHud() {

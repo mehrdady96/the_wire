@@ -163,7 +163,7 @@ async function checkWeakSnap(page, section) {
 
 async function main() {
   const mode = process.argv[2];
-  const { multiplier, slowStrainThreshold, overspeedThreshold } = await playerSpeed;
+  const { multiplier, slowStrainThreshold, overspeedThreshold, maxForwardSpeed } = await playerSpeed;
   if (mode === 'endless') await checkRebase();
   mkdirSync('proof', { recursive: true });
   const browser = await chromium.launch({
@@ -224,11 +224,25 @@ async function main() {
         assert.equal((await state(page)).state, 'playing');
         assert.equal((await state(page)).distance, 0);
         console.log('PASS: Enter instantly restarts at the beginning');
-        await page.keyboard.down('w');
-        await page.getByRole('heading', {name:'Too much speed'}).waitFor();
-        await page.keyboard.up('w');
-        assert.equal((await state(page)).cause, 'speed');
-        console.log('PASS: Holding W past the safe pace causes a speed-related fall');
+        try {
+          let fullSpeedSince;
+          const sustained = await driveUntil(page, 'w', sample => {
+            if (sample.speed !== maxForwardSpeed) return false;
+            fullSpeedSince ??= sample.elapsed;
+            return sample.elapsed >= fullSpeedSince + 4;
+          });
+          assert.equal(sustained.state, 'playing');
+          assert.equal(sustained.speed, maxForwardSpeed);
+          assert.equal(await page.locator('#speed-label').textContent(), 'Too fast');
+          console.log('PASS: Active balancing sustains full speed despite the speed warning');
+          await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
+          const unbalanced = await state(page);
+          assert.equal(unbalanced.cause, 'balance');
+          assert.equal(unbalanced.speed, maxForwardSpeed);
+          console.log('PASS: Holding full speed without balancing falls only after exceeding the lean limit');
+        } finally {
+          await page.keyboard.up('w');
+        }
       }
     } else if (mode === 'endless') {
       const seen = new Set();

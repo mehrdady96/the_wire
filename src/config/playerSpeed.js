@@ -10,6 +10,7 @@ export function createPlayerSpeedProfile(multiplier = PLAYER_SPEED_MULTIPLIER) {
     reverseCap: 4.2 * multiplier,
     maxForwardSpeed: 8.3 * multiplier,
     overspeedThreshold: 5.9 * multiplier,
+    highSpeedSwayStrength: 1,
     slowStrainThreshold: 2.4 * multiplier,
     accel: 3.3 * multiplier,
     brake: 5.6 * multiplier,

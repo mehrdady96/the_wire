@@ -18,7 +18,7 @@ test('the default player speed profile scales every pace and acceleration by the
 });
 
 test('player speed profiles can use other positive multipliers', () => {
-  assert.deepEqual(createPlayerSpeedProfile(1), { multiplier: 1, ...base });
+  assert.deepEqual(createPlayerSpeedProfile(1), { multiplier: 1, ...base, highSpeedSwayStrength: 1 });
   for (const multiplier of [.75, 2]) {
     const profile = createPlayerSpeedProfile(multiplier);
     assert.equal(profile.multiplier, multiplier);
@@ -26,6 +26,11 @@ test('player speed profiles can use other positive multipliers', () => {
       assert.equal(profile[key], value * multiplier);
     }
   }
+});
+
+test('the high-speed sway strength defaults to 1 independently of the speed multiplier', () => {
+  assert.equal(PLAYER_SPEED_CONFIG.highSpeedSwayStrength, 1);
+  assert.equal(createPlayerSpeedProfile(2).highSpeedSwayStrength, 1);
 });
 
 test('invalid player speed multipliers are rejected', () => {

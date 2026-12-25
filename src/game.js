@@ -1,5 +1,5 @@
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
-import { BALANCE_DIFFICULTY_CONFIG, balanceDriftAt, balanceZoneAt } from './config/difficultyBalance.js';
+import { BALANCE_DIFFICULTY_CONFIG, balanceDriftAt, balanceZoneAt, visualTiltAt } from './config/difficultyBalance.js';
 import { speedProgressionAt } from './config/difficultySpeed.js';
 
 const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
@@ -28,6 +28,7 @@ function updateText(node, value) {
 
 export function createGame({ distance, weakRopeState, startMeters, onReset, onSnap }) {
   const get = id => document.getElementById(id);
+  const currentBalanceZone = () => balanceZoneAt(distance.maxDistance);
   const hud = get('hud'), controls = get('controls'), overlay = get('overlay');
   const action = get('action'), distanceText = get('distance'), maxDistanceText = get('max-distance');
   const balancePanel = get('balance'), speedPanel = get('speed'), strainPanel = get('strain');
@@ -118,11 +119,11 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     steps += meters * 1.32;
     if (weakStatus.broken) fall('weakRope');
     else if (strain >= 1) fall('strain');
-    else if (Math.abs(lean) >= balanceZoneAt(distance.maxDistance)) fall('balance');
+    else if (Math.abs(lean) >= currentBalanceZone()) fall('balance');
   }
 
   function drawHud() {
-    const leanLimit = balanceZoneAt(distance.maxDistance);
+    const leanLimit = currentBalanceZone();
     const trackLean = clamp(lean / balanceTrackLimit, -1, 1);
     const halfZonePercent = 50 * leanLimit / balanceTrackLimit;
     updateText(distanceText, Math.floor(distance.distance) + ' m');
@@ -166,7 +167,8 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
   return {
     simulate,
     drawHud,
-    pose: () => ({ state, speed: baseSpeed, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
+    pose: () => ({ state, speed: baseSpeed, lean, visualTilt: visualTiltAt(lean, currentBalanceZone()),
+      steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
     stats: () => ({ state, speed: baseSpeed * speedProgression, speedProgression, lean, leanRate, strain, cause, elapsed,
       weakWarning: weakStatus.warning, weakIntegrity: weakStatus.integrity }),
   };

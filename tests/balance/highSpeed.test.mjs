@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { balanceZoneAt } from '../../src/config/difficultyBalance.js';
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from '../../src/config/playerSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { createGame, highSpeedSway } from '../../src/game.js';
@@ -18,7 +19,8 @@ function startGame(seed) {
     addEventListener() {},
     getElementById: id => nodes[id] ??= { dataset: {}, style: {}, addEventListener() {}, focus() {}, blur() {} },
   };
-  const game = createGame({ distance: new DistanceTracker(), weakRopeState: new WeakRopeState(seed),
+  const distance = new DistanceTracker();
+  const game = createGame({ distance, weakRopeState: new WeakRopeState(seed),
     startMeters: 3, onReset() {}, onSnap() {} });
   const held = new Set();
   const hold = (code, down) => {
@@ -26,7 +28,7 @@ function startGame(seed) {
     down ? held.add(code) : held.delete(code);
     listeners[down ? 'keydown' : 'keyup']({ code, preventDefault() {} });
   };
-  return { game, hold, nodes };
+  return { game, hold, nodes, distance };
 }
 
 // Sees the lean 150 ms late and taps against it.
@@ -73,7 +75,7 @@ test('holding W at max speed without balancing still falls by leaning too far', 
   const { cause, speed, lean } = run.game.stats();
   assert.equal(cause, 'balance');
   assert.equal(speed, maxForwardSpeed);
-  assert.ok(Math.abs(lean) >= .49);
+  assert.ok(Math.abs(lean) >= balanceZoneAt(run.distance.maxDistance));
 });
 
 test('high-speed sway is zero-mean, alternates at a reactable rate, grows with speed and is capped', () => {

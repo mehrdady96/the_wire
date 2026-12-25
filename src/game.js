@@ -1,9 +1,10 @@
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
+import { BALANCE_DIFFICULTY_CONFIG, balanceZoneAt } from './config/difficultyBalance.js';
 
 const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
   accel, brake, coast, highSpeedSwayStrength } = PLAYER_SPEED_CONFIG;
 const reverseDelay = .3;
-const leanLimit = .49;
+const balanceTrackLimit = BALANCE_DIFFICULTY_CONFIG.initialZone / .9;
 // Base wind (.455) + capped sway + lean pull at the limit (.32) stays below A/D authority (1.9).
 const maxHighSpeedSway = 1;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -31,6 +32,7 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
   const balancePanel = get('balance'), speedPanel = get('speed'), strainPanel = get('strain');
   const leanText = get('lean-label'), speedText = get('speed-label'), strainText = get('strain-label');
   const leanMarker = get('lean-mark'), speedMarker = get('speed-mark'), strainFill = get('strain-fill');
+  const leanZone = get('lean-zone');
   const weakWarning = get('weak-rope-warning'), weakPanel = get('weak-rope-integrity');
   const weakText = get('weak-rope-label'), weakFill = get('weak-rope-fill');
   const keys = new Set();
@@ -112,16 +114,21 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     steps += meters * 1.32;
     if (weakStatus.broken) fall('weakRope');
     else if (strain >= 1) fall('strain');
-    else if (Math.abs(lean) >= leanLimit) fall('balance');
+    else if (Math.abs(lean) >= balanceZoneAt(distance.maxDistance)) fall('balance');
   }
 
   function drawHud() {
-    const relativeLean = clamp(lean / leanLimit, -1, 1);
+    const leanLimit = balanceZoneAt(distance.maxDistance);
+    const trackLean = clamp(lean / balanceTrackLimit, -1, 1);
+    const halfZonePercent = 50 * leanLimit / balanceTrackLimit;
     updateText(distanceText, Math.floor(distance.distance) + ' m');
     updateText(maxDistanceText, Math.floor(distance.maxDistance) + ' m');
-    leanMarker.style.left = (50 + relativeLean * 50) + '%';
-    updateText(leanText, relativeLean < -.15 ? 'Left' : relativeLean > .15 ? 'Right' : 'Centered');
-    balancePanel.dataset.warning = Math.abs(relativeLean) > .64;
+    leanZone.style.left = (50 - halfZonePercent) + '%';
+    leanZone.style.width = (2 * halfZonePercent) + '%';
+    leanMarker.style.left = (50 + trackLean * 50) + '%';
+    const centeredLimit = .15 * BALANCE_DIFFICULTY_CONFIG.initialZone;
+    updateText(leanText, lean < -centeredLimit ? 'Left' : lean > centeredLimit ? 'Right' : 'Centered');
+    balancePanel.dataset.warning = Math.abs(lean) > .64 * leanLimit;
     const pace = Math.abs(speed);
     speedMarker.style.left = (100 * pace / maxForwardSpeed) + '%';
     updateText(speedText, pace < slowStrainThreshold ? 'Too slow' : pace > overspeedThreshold ? 'Fast – harder to balance' : 'Good pace');

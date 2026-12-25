@@ -1,5 +1,6 @@
-import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, FogExp2, Group, Mesh,
-  MeshStandardMaterial, SphereGeometry } from 'three';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, FogExp2, Group, InstancedMesh,
+  Matrix4, MeshStandardMaterial, Object3D, SphereGeometry } from 'three';
+import { SCENERY_CONFIG, sceneryPerSide } from '../config/scenery.js';
 
 const biomeStyles = {
   urban: { color: new Color(0x98a3b4), density: .019, perSide: 5 },
@@ -21,34 +22,42 @@ export function registerBiomeProps(pool) {
   const mountain = material(0x59616c);
   const bark = material(0x594435);
   const needles = material(0x2d5541);
-  const factories = {
-    urban: () => new Mesh(box, building),
-    forest: () => {
-      const tree = new Group();
-      const trunk = new Mesh(cylinder, bark);
-      trunk.position.y = .25;
-      trunk.scale.set(.12, .5, .12);
-      const crown = new Mesh(cone, needles);
-      crown.position.y = .62;
-      crown.scale.y = .76;
-      tree.add(trunk, crown);
-      return tree;
-    },
-    valley: () => new Mesh(round, hill),
-    'foggy-mountains': () => new Mesh(cone, mountain),
+  const partsByBiome = {
+    urban: [[box, building]],
+    forest: [
+      [cylinder, bark, new Matrix4().makeScale(.12, .5, .12).setPosition(0, .25, 0)],
+      [cone, needles, new Matrix4().makeScale(1, .76, 1).setPosition(0, .62, 0)],
+    ],
+    valley: [[round, hill]],
+    'foggy-mountains': [[cone, mountain]],
   };
 
-  for (const [biome, create] of Object.entries(factories)) {
+  for (const [biome, parts] of Object.entries(partsByBiome)) {
     pool.register(propKind(biome), {
-      create,
-      maxFree: biomeStyles[biome].perSide * 2,
-      reset(object) {
-        object.position.set(0, 0, 0);
-        object.rotation.set(0, 0, 0);
-        object.scale.set(1, 1, 1);
-        object.visible = true;
+      create: () => new SceneryBatch(parts),
+      maxFree: 1,
+      dispose(batch) {
+        for (const mesh of batch.children) mesh.dispose();
       },
     });
+  }
+}
+
+class SceneryBatch extends Group {
+  constructor(parts) {
+    super();
+    this.parts = parts;
+  }
+
+  setCount(count) {
+    if (!this.children.length || this.children[0].instanceMatrix.count < count) {
+      for (const mesh of this.children) mesh.dispose();
+      this.clear();
+      for (const [geometry, material] of this.parts) {
+        this.add(new InstancedMesh(geometry, material, count));
+      }
+    }
+    for (const mesh of this.children) mesh.count = count;
   }
 }
 
@@ -60,14 +69,22 @@ function randomFor(index) {
   };
 }
 
-export function populateBiome(root, pool, { index, biome }, length) {
+export function populateBiome(root, pool, { index, biome }, length,
+  sceneryDensity = SCENERY_CONFIG.sceneryDensity, scale = 1) {
+  const perSide = sceneryPerSide(biomeStyles[biome].perSide, sceneryDensity);
+  if (!perSide) return;
+  const batch = pool.acquire(propKind(biome));
+  const count = perSide * 2;
+  batch.setCount(count);
+  batch.position.z = 0;
+  const baseZs = new Float64Array(count);
+  const prop = new Object3D();
+  const instance = new Matrix4();
   const random = randomFor(index);
   const between = (min, max) => min + random() * (max - min);
-  const { perSide } = biomeStyles[biome];
-  const props = [];
+  let slot = 0;
   for (const side of [-1, 1]) {
     for (let i = 0; i < perSide; i++) {
-      const prop = pool.acquire(propKind(biome));
       const depth = length * (i + between(.25, .75)) / perSide;
       switch (biome) {
         case 'urban': {
@@ -91,11 +108,30 @@ export function populateBiome(root, pool, { index, biome }, length) {
           break;
         }
       }
-      root.add(prop);
-      props.push(prop);
+      prop.updateMatrix();
+      for (let part = 0; part < batch.children.length; part++) {
+        const transform = batch.parts[part][2];
+        batch.children[part].setMatrixAt(slot, transform ? instance.multiplyMatrices(prop.matrix, transform) : prop.matrix);
+      }
+      baseZs[slot++] = -depth;
     }
   }
-  return props;
+  root.add(batch);
+  const scenery = { batch, baseZs, scale: undefined };
+  setBiomeScale(scenery, scale);
+  return scenery;
+}
+
+export function setBiomeScale(scenery, scale) {
+  if (scenery.scale === scale) return;
+  scenery.scale = scale;
+  const { batch, baseZs } = scenery;
+  for (const mesh of batch.children) {
+    const matrices = mesh.instanceMatrix.array;
+    for (let i = 0; i < baseZs.length; i++) matrices[i * 16 + 14] = scale * baseZs[i];
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
 }
 
 export function blendBiomeFog(scene, from, to, mix) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Scene } from 'three';
+import { Matrix4, Scene, Vector3 } from 'three';
 import { computeCameraFov, PERCEIVED_SPEED_CONFIG } from '../../src/config/perceivedSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { FloatingOrigin } from '../../src/core/FloatingOrigin.js';
@@ -8,7 +8,7 @@ import { Pool } from '../../src/core/Pool.js';
 import { ResourceTracker } from '../../src/core/ResourceTracker.js';
 import { ChunkManager } from '../../src/world/ChunkManager.js';
 
-const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9,
+const near = (actual, expected, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) < tolerance,
   `expected ${actual} to be near ${expected}`);
 
 function setup(perceivedSpeed, threshold) {
@@ -21,7 +21,12 @@ function setup(perceivedSpeed, threshold) {
   return { scene, origin, chunks };
 }
 
-const propZ = (prop, playerLocalZ) => prop.parent.position.z + prop.position.z - playerLocalZ;
+function propZ(batch, playerLocalZ) {
+  const mesh = batch.children[0];
+  const matrix = new Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  return mesh.localToWorld(new Vector3().setFromMatrixPosition(matrix)).z - playerLocalZ;
+}
 
 test('camera FOV starts at base, widens with speed in either direction, and clamps at the cap', () => {
   assert.deepEqual(PERCEIVED_SPEED_CONFIG, {
@@ -49,13 +54,15 @@ test('scenery moves at the configured scale of signed distance and returns to it
   }
   const tunedStart = update(tuned);
   const neutralStart = update(neutral);
-  near(tunedStart, neutralStart * 3.3);
+  near(tunedStart, neutralStart * 3.3, 1e-5);
   distance.advance(10);
   near(update(tuned) - tunedStart, 33);
   near(update(neutral) - neutralStart, 10);
   distance.advance(-10);
   near(update(tuned), tunedStart);
   near(update(neutral), neutralStart);
+  config.environmentSpeedScale = 3.3;
+  near(update(neutral), tunedStart);
   config.environmentSpeedScale = NaN;
   near(update(neutral), neutralStart);
 });
@@ -68,6 +75,7 @@ test('scenery remains continuous through rebasing and streaming while rope seams
   const beforeZ = origin.toLocalZ(99);
   chunks.update(beforeZ);
   const prop = scene.children.find(root => root.position.z === -100).children[0];
+  const matrixVersions = prop.children.map(mesh => mesh.instanceMatrix.version);
   const before = propZ(prop, beforeZ);
   const rebasedZ = origin.update(beforeZ);
   assert.equal(origin.originMeters, 99);
@@ -86,4 +94,5 @@ test('scenery remains continuous through rebasing and streaming while rope seams
   }
   assert.deepEqual(loaded, [-1, 0, 1, 2, 3, -1, -2]);
   assert.deepEqual(unloaded, [-1, 3, 2]);
+  assert.deepEqual(prop.children.map(mesh => mesh.instanceMatrix.version), matrixVersions);
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Color, Fog, Scene } from 'three';
+import { Color, Fog, Matrix4, Scene } from 'three';
+import { SCENERY_CONFIG } from '../../src/config/scenery.js';
 import { FloatingOrigin } from '../../src/core/FloatingOrigin.js';
 import { Pool } from '../../src/core/Pool.js';
 import { ResourceTracker } from '../../src/core/ResourceTracker.js';
@@ -62,11 +63,13 @@ test('selects each biome at its boundary and recreates the same props on reentry
     assert.deepEqual(events.at(-1), { index, startMeters: index * CHUNK_METERS, biome });
     assert.equal(scene.children.length, 1);
   }
-  const describeProps = () => scene.children[0].children.slice(0, -1).map(prop => ({
-    type: prop.type,
-    position: prop.position.toArray(),
-    scale: prop.scale.toArray(),
-    rotation: prop.rotation.toArray(),
+  const matrix = new Matrix4();
+  const describeProps = () => scene.children[0].children[0].children.map(mesh => ({
+    type: mesh.type,
+    transforms: Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, matrix);
+      return matrix.toArray();
+    }),
   }));
   for (let i = 0; i < BIOMES.length; i++) {
     moveTo(i * CHUNK_METERS);
@@ -76,6 +79,48 @@ test('selects each biome at its boundary and recreates the same props on reentry
     assert.notDeepEqual(describeProps(), initial);
     moveTo(i * CHUNK_METERS);
     assert.deepEqual(describeProps(), initial);
+  }
+});
+
+test('density scales exact prop counts while the number of instanced batches stays bounded', () => {
+  assert.equal(SCENERY_CONFIG.sceneryDensity, 2);
+  const originalCounts = [10, 24, 8, 10];
+  for (const density of [1, 2, undefined]) {
+    const { chunks, scene, pool, moveTo } = setup({ sceneryDensity: density });
+    const batchesByBiome = new Map();
+    for (let i = 0; i < BIOMES.length * 2; i++) {
+      moveTo(i * CHUNK_METERS);
+      assert.equal(scene.children.length, 4);
+      let batches = 0;
+      for (const root of scene.children) {
+        const biomeIndex = ((-root.position.z / CHUNK_METERS) % 4 + 4) % 4;
+        const meshes = root.children[0].children;
+        assert.equal(meshes.length, biomeIndex === 1 ? 2 : 1);
+        for (const mesh of meshes) {
+          assert.ok(mesh.isInstancedMesh);
+          assert.equal(mesh.count, originalCounts[biomeIndex] * (density ?? 2));
+        }
+        const previous = batchesByBiome.get(biomeIndex);
+        if (previous) assert.equal(root.children[0], previous);
+        batchesByBiome.set(biomeIndex, root.children[0]);
+        batches += meshes.length;
+      }
+      assert.equal(batches, 5);
+      assert.deepEqual(pool.stats(), { active: 4, free: 0 });
+    }
+    chunks.reset();
+    assert.deepEqual(pool.stats(), { active: 0, free: 4 });
+  }
+});
+
+test('zero density streams rope without scenery and invalid densities are rejected', () => {
+  const { scene, pool, moveTo } = setup({ sceneryDensity: 0 });
+  moveTo(100);
+  assert.equal(scene.children.length, 4);
+  assert.ok(scene.children.every(root => root.children.length === 1 && ropeOf(root).isMesh));
+  assert.deepEqual(pool.stats(), { active: 0, free: 0 });
+  for (const sceneryDensity of [-1, NaN, Infinity]) {
+    assert.throws(() => setup({ sceneryDensity }), RangeError);
   }
 });
 

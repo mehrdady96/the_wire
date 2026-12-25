@@ -1,4 +1,5 @@
 import { Group, MeshStandardMaterial } from 'three';
+import { PERCEIVED_SPEED_CONFIG } from '../config/perceivedSpeed.js';
 import { weakSectionsInChunk } from '../gameplay/weakRope.js';
 import { blendBiomeFog, populateBiome, registerBiomeProps } from './biomes.js';
 import { createRope, ropeHeightAt } from './rope.js';
@@ -21,13 +22,15 @@ export class ChunkManager {
    *   resources: import('../core/ResourceTracker.js').ResourceTracker,
    *   origin: import('../core/FloatingOrigin.js').FloatingOrigin,
    *   ahead?: number, behind?: number, courseSeed?: number,
+   *   perceivedSpeed?: Pick<typeof PERCEIVED_SPEED_CONFIG, 'environmentSpeedScale'>,
    *   weakRopeVisuals?: ReturnType<import('./weakRopeVisuals.js').createWeakRopeVisuals>}} options Chunk counts exclude the current chunk.
    */
-  constructor({ scene, pool, resources, origin, ahead = 2, behind = 1, courseSeed = 0, weakRopeVisuals }) {
+  constructor({ scene, pool, resources, origin, ahead = 2, behind = 1, courseSeed = 0, weakRopeVisuals,
+    perceivedSpeed = PERCEIVED_SPEED_CONFIG }) {
     if (![ahead, behind].every(count => Number.isSafeInteger(count) && count >= 0)) {
       throw new RangeError('Chunk counts must be non-negative safe integers');
     }
-    Object.assign(this, { scene, pool, resources, origin, ahead, behind, courseSeed, weakRopeVisuals });
+    Object.assign(this, { scene, pool, resources, origin, ahead, behind, courseSeed, weakRopeVisuals, perceivedSpeed });
     registerBiomeProps(pool);
   }
 
@@ -45,6 +48,14 @@ export class ChunkManager {
     }
     for (let index = first; index <= last; index++) {
       if (!this.#active.has(index)) this.#load(index);
+    }
+    const scale = this.perceivedSpeed.environmentSpeedScale;
+    const stretch = Number.isFinite(scale) && scale > 0 ? scale - 1 : 0;
+    for (const { props, baseZs, startMeters } of this.#active.values()) {
+      const playerToChunkZ = courseMeters - startMeters;
+      for (let i = 0; i < props.length; i++) {
+        props[i].position.z = baseZs[i] + stretch * (playerToChunkZ + baseZs[i]);
+      }
     }
     const progress = (courseMeters - currentIndex * CHUNK_METERS) / CHUNK_METERS;
     const mix = progress * progress * (3 - 2 * progress);
@@ -86,13 +97,14 @@ export class ChunkManager {
     const root = new Group();
     root.position.z = this.origin.toLocalZ(startMeters);
     const props = populateBiome(root, this.pool, { index, biome }, CHUNK_METERS);
+    const baseZs = props.map(prop => prop.position.z);
     const rope = createRope(startMeters, CHUNK_METERS, this.#ropeMaterial);
     rope.visible = this.#ropeVisible;
     root.add(rope);
     const sections = weakSectionsInChunk(index, this.courseSeed);
     const detachWeakRope = sections.length ? this.weakRopeVisuals?.attach({ root, rope, chunkStartMeters: startMeters, sections }) : undefined;
     this.scene.add(root);
-    this.#active.set(index, { root, props, rope, startMeters, biome, sections, detachWeakRope });
+    this.#active.set(index, { root, props, baseZs, rope, startMeters, biome, sections, detachWeakRope });
     for (const listener of this.#loadListeners) listener({ index, startMeters, biome });
   }
 

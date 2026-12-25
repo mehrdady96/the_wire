@@ -4,6 +4,7 @@ export const WEAK_ROPE_CONFIG = Object.freeze({
   deteriorationRate: .75,
   spawnFrequency: .35,
   warningDuration: 1.5,
+  reverseDrainMultiplier: .55,
 });
 
 const chunkMeters = 100;
@@ -11,7 +12,8 @@ const lastChunkIndex = Math.floor(Number.MAX_SAFE_INTEGER / chunkMeters) - 1;
 const uint32Range = 0x100000000;
 const cruiseSpeed = 4.2;
 const fastDeteriorationRelief = .02;
-const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration } = WEAK_ROPE_CONFIG;
+const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration,
+  reverseDrainMultiplier } = WEAK_ROPE_CONFIG;
 
 function mix32(value) {
   value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
@@ -110,7 +112,8 @@ export class WeakRopeState {
     if (!status.broken && Number.isFinite(dt) && dt > 0 && Number.isFinite(speed)) {
       const pace = Math.abs(speed) / cruiseSpeed;
       const multiplier = pace < 1 ? 2 - pace : 1 - fastDeteriorationRelief * (1 - 1 / pace);
-      status.integrity = Math.max(0, status.integrity - deteriorationRate * multiplier * dt);
+      const directionMultiplier = speed < 0 ? reverseDrainMultiplier : 1;
+      status.integrity = Math.max(0, status.integrity - deteriorationRate * multiplier * directionMultiplier * dt);
       status.broken = status.integrity === 0;
     }
     return status;

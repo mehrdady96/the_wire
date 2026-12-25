@@ -7,7 +7,8 @@ import { WEAK_ROPE_CONFIG, WeakRopeState, weakSectionAt, weakSectionsInChunk } f
 const seed = 19;
 const dt = 1 / 120;
 const cruiseSpeed = 4.2;
-const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration } = WEAK_ROPE_CONFIG;
+const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration,
+  reverseDrainMultiplier } = WEAK_ROPE_CONFIG;
 
 function findSection(fromChunk = 1, matches = () => true) {
   for (let index = fromChunk; index < fromChunk + 1024; index++) {
@@ -17,9 +18,9 @@ function findSection(fromChunk = 1, matches = () => true) {
   assert.fail('Expected a matching weak section in the fixture course');
 }
 
-test('weak-rope defaults expose the five playtest tunables', () => {
+test('weak-rope defaults expose the playtest tunables', () => {
   assert.deepEqual(Object.keys(WEAK_ROPE_CONFIG).sort(),
-    ['deteriorationRate', 'initialIntegrity', 'sectionLength', 'spawnFrequency', 'warningDuration']);
+    ['deteriorationRate', 'initialIntegrity', 'reverseDrainMultiplier', 'sectionLength', 'spawnFrequency', 'warningDuration']);
   assert.ok(Object.values(WEAK_ROPE_CONFIG).every(value => Number.isFinite(value) && value > 0));
   assert.ok(Object.isFrozen(WEAK_ROPE_CONFIG));
 });
@@ -89,7 +90,8 @@ test('absolute section queries and active integrity survive a floating-origin re
   assert.ok(origin.originMeters > 2048);
   distance.advance(-.5);
   assert.deepEqual(weakSectionAt(courseMeters(), seed), section);
-  assert.equal(state.update(dt, courseMeters(), -cruiseSpeed).integrity, integrity - deteriorationRate * dt);
+  assert.equal(state.update(dt, courseMeters(), -cruiseSpeed).integrity,
+    integrity - deteriorationRate * reverseDrainMultiplier * dt);
   distance.advance(-2);
   assert.equal(state.update(dt, courseMeters(), -cruiseSpeed).integrity, null);
   distance.advance(2);
@@ -120,16 +122,18 @@ test('warnings can see sections in neighboring chunks, including sections ending
   assert.equal(state.update(dt, backward.end + reach, -cruiseSpeed).warning, true);
 });
 
-test('normal cruise drains at the configured rate and slower movement drains more in either direction', () => {
+test('forward cruise drains at the configured rate and reverse drain is reduced', () => {
   const { start } = findSection();
   const entry = start + 1;
   const cruise = new WeakRopeState(seed).update(.5, entry, cruiseSpeed).integrity;
   assert.equal(cruise, initialIntegrity - deteriorationRate * .5);
   const slowForward = new WeakRopeState(seed).update(.5, entry, cruiseSpeed / 2).integrity;
   const slowReverse = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed / 2).integrity;
+  const reverseCruise = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed).integrity;
   const fast = new WeakRopeState(seed).update(.5, entry, 6.5).integrity;
   assert.ok(slowForward < cruise && cruise < fast);
-  assert.equal(slowForward, slowReverse);
+  assert.ok(slowReverse < reverseCruise && reverseCruise > cruise);
+  assert.equal(slowReverse, initialIntegrity - (initialIntegrity - slowForward) * reverseDrainMultiplier);
 });
 
 test('the default section breaks at cruise and at the top of the safe band, but not at a risky sprint', () => {
@@ -146,6 +150,19 @@ test('the default section breaks at cruise and at the top of the safe band, but 
   assert.equal(cross(5.9), true);
   assert.equal(cross(6.5), false);
   assert.equal(cross(-6.5), false);
+});
+
+test('a full reverse crossing at the 4.2 m/s cap survives with integrity to spare', () => {
+  const { start, end } = findSection();
+  const state = new WeakRopeState(seed);
+  const steps = Math.floor(sectionLength / (cruiseSpeed * dt));
+  for (let step = 1; step <= steps; step++) {
+    const status = state.update(dt, end - step * cruiseSpeed * dt, -cruiseSpeed);
+    assert.equal(status.broken, false);
+    assert.ok(status.integrity > .2);
+  }
+  assert.deepEqual(state.update(dt, start - .01, -cruiseSpeed),
+    { integrity: null, warning: false, broken: false });
 });
 
 test('stalling breaks at zero, break latches outside, and reset keeps the seed and reuses status', () => {

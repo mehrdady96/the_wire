@@ -1,4 +1,5 @@
 export class FloatingOrigin {
+  #originMeters = 0;
   #listeners = new Set();
 
   /** @param {number} [threshold=2048] Local Z magnitude that triggers a rebase. */
@@ -7,7 +8,7 @@ export class FloatingOrigin {
   }
 
   /** @returns {number} Absolute course meters represented by local Z = 0. */
-  get originMeters() { return 0; }
+  get originMeters() { return this.#originMeters; }
 
   /** @param {number} courseMeters Absolute course position, increasing forward. */
   toLocalZ(courseMeters) {
@@ -19,6 +20,10 @@ export class FloatingOrigin {
    * @returns {number} Player Z after any rebase.
    */
   update(playerLocalZ) {
+    if (Math.abs(playerLocalZ) >= this.threshold) {
+      this.#rebase(playerLocalZ);
+      return 0;
+    }
     return playerLocalZ;
   }
 
@@ -32,5 +37,12 @@ export class FloatingOrigin {
   }
 
   /** Restore originMeters to zero, notifying listeners if the origin changed. */
-  reset() {}
+  reset() {
+    if (this.#originMeters !== 0) this.#rebase(this.#originMeters);
+  }
+
+  #rebase(offsetZ) {
+    this.#originMeters -= offsetZ;
+    for (const listener of this.#listeners) listener(offsetZ);
+  }
 }

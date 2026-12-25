@@ -4,9 +4,8 @@ const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const state = page => page.evaluate(() => ({
-  state, distance, speed, lean, leanRate, strain, cause, elapsed,
-}));
+const state = page => page.evaluate(() => window.__wireStats);
+const softwareWebGL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'];
 
 async function balance(page, held, sample, nudge = '') {
   const projected = sample.lean + .36 * sample.leanRate;
@@ -21,10 +20,12 @@ async function balance(page, held, sample, nudge = '') {
 async function cross(page, until, tick = () => delay(72), watch, demo = false) {
   let held = '';
   let accelerating = true;
+  const deadline = Date.now() + (until + 15) * 2000;
   await page.keyboard.down('w');
   let sample = await state(page);
   try {
     while (sample.state === 'playing' && sample.elapsed < until) {
+      if (Date.now() > deadline) throw new Error('Simulation did not reach the requested time');
       if (accelerating && sample.speed >= 4.15) {
         await page.keyboard.up('w');
         accelerating = false;
@@ -48,10 +49,11 @@ async function main() {
   mkdirSync('proof', { recursive: true });
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH,
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
+    args: softwareWebGL,
   });
   try {
-    const size = mode === 'clip' ? { width: 960, height: 540 } : { width: 1280, height: 720 };
+    const size = mode === 'endless' ? { width: 800, height: 450 } :
+      mode === 'clip' ? { width: 960, height: 540 } : { width: 1280, height: 720 };
     const context = await browser.newContext({
       viewport: size, offline: true, ...(mode === 'clip' && { recordVideo: { dir: 'proof', size } }),
     });
@@ -102,7 +104,7 @@ async function main() {
       } else {
         await page.keyboard.press('Enter');
         assert.equal((await state(page)).state, 'playing');
-        assert.equal((await state(page)).distance, 3);
+        assert.equal((await state(page)).distance, 0);
         console.log('PASS: Enter instantly restarts at the beginning');
         await page.keyboard.down('w');
         await page.getByRole('heading', {name:'Too much speed'}).waitFor();
@@ -110,26 +112,25 @@ async function main() {
         assert.equal((await state(page)).cause, 'speed');
         console.log('PASS: Holding W past the safe pace causes a speed-related fall');
       }
-    } else if (mode === 'finish') {
-      await page.evaluate(() => { renderScene = () => {}; });
-      await page.clock.install();
-      await page.clock.pauseAt(new Date(Date.now() + 1000));
-      const tick = () => page.clock.runFor(90);
-      await page.keyboard.press('Enter');
-      const finished = await cross(page, 50, tick);
-      assert.equal(finished.state, 'won');
-      assert.equal(finished.distance, 164);
-      assert.equal(await page.locator('#heading').textContent(), 'Made it');
+    } else if (mode === 'endless') {
+      const running = await cross(page, 52);
+      assert.equal(running.state, 'playing');
+      assert.ok(running.distance > 200, `Expected >200 m, reached ${running.distance}`);
+      assert.equal(running.distance, running.maxDistance);
+      await page.waitForFunction(distance => window.__wireStats.distance > distance + 1, running.distance);
+      assert.ok(Number.parseInt(await page.locator('#distance').textContent(), 10) > 200);
+      console.log('PASS: Run remains active and distance keeps increasing past 200 m');
       await page.keyboard.press('r');
+      assert.equal((await state(page)).maxDistance, 0);
       await page.keyboard.down('a');
-      await page.clock.runFor(4500);
+      await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
       await page.keyboard.up('a');
       assert.equal((await state(page)).cause, 'balance');
-      await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
-      await page.clock.resume();
       await page.getByRole('button', {name:'Try again'}).click();
       assert.equal((await state(page)).state, 'playing');
-      console.log('PASS: The goal is reachable using keyboard controls; R and click retry; excess lean causes a fall');
+      console.log('PASS: R resets distance and run best; excess lean ends the run; click retries');
+    } else {
+      throw new Error('Use verify.cjs play, endless, scene, or clip');
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(network, []);
@@ -138,4 +139,5 @@ async function main() {
     await browser.close();
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { cross, softwareWebGL };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

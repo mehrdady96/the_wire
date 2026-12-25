@@ -3,7 +3,7 @@
 ## Current game
 
 - **Movement:** W accelerates forward at 4.95 m/s² up to 12.45 m/s; above cruising speed (6.3 m/s), releasing W lets speed settle toward cruise at 3.15 m/s². S brakes at 8.4 m/s²; holding S for 0.3 s after stopping starts reverse movement, capped at 6.3 m/s. W brakes reverse movement before accelerating forward.
-- **Balance and speed:** A counters rightward lean, D counters leftward lean. Time-varying wind disturbs balance. The lean limit is 0.49 radians. Above 8.85 m/s, overspeed accumulates, amplifying wind and eventually causing a fall. Overspeed builds at the same rate for the same relative pace when the speed multiplier changes.
+- **Balance and speed:** A counters rightward lean, D counters leftward lean. Time-varying wind disturbs balance. Above 8.85 m/s, the speed warning appears and extra sway builds, but speed alone does not cause a fall. Even at full speed, a player who stays within the 0.49-radian lean limit can keep going. Extra sway builds at the same rate for the same relative pace when the speed multiplier changes. Tune its strength with `highSpeedSwayStrength` in `src/config/playerSpeed.js` (default **1**; **0** disables the extra sway).
 - **Ordinary strain:** Below 3.6 m/s in either direction, strain rises at 0.13–0.218 per second, highest when stopped. At or above 3.6 m/s it recovers at 0.28 per second. Strain reaching 1 snaps the rope.
 - **Distance and retry:** Current distance falls when backing up; run best retains the farthest point reached. There is no finish line. R or Enter on the run-ended screen starts a fresh run.
 

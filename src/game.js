@@ -145,7 +145,7 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
   return {
     simulate,
     drawHud,
-    pose: () => ({ state, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
+    pose: () => ({ state, speed, lean, steps, elapsed, falling, fallSide, weakIntegrity: weakStatus.integrity }),
     stats: () => ({ state, speed, lean, leanRate, strain, cause, elapsed,
       weakWarning: weakStatus.warning, weakIntegrity: weakStatus.integrity }),
   };

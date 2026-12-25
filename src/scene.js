@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { PERCEIVED_SPEED_CONFIG, computeCameraFov } from './config/perceivedSpeed.js';
 
 const world = document.querySelector('#world');
 export const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x98a3b4);
 scene.fog = new THREE.FogExp2(0x98a3b4, .009);
-const camera = new THREE.PerspectiveCamera(57, innerWidth / innerHeight, .07, 650);
+const camera = new THREE.PerspectiveCamera(PERCEIVED_SPEED_CONFIG.cameraFovBase, innerWidth / innerHeight, .07, 650);
 export const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
@@ -126,7 +127,7 @@ for (const s of [-1, 1]) {
 
 const cameraTarget = new THREE.Vector3();
 
-export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling: fall, fallSide }) {
+export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling: fall, fallSide, speed = 0 }) {
   const clock = elapsed + .7;
   const ground = ropeY + .112;
   walker.position.set(fallSide * fall * .31, ground - fall * fall * .94, playerLocalZ - fall * .22);
@@ -154,5 +155,10 @@ export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling
   cameraTarget.set(lean * .19 + fallSide * Math.min(fall, 1) * .9,
     ground + .60 - Math.min(5, fall * fall * .55), playerLocalZ - 8);
   camera.lookAt(cameraTarget);
+  const nextFov = computeCameraFov(speed);
+  if (Math.abs(camera.fov - nextFov) > 1e-4) {
+    camera.fov = nextFov;
+    camera.updateProjectionMatrix();
+  }
   renderer.render(scene, camera);
 }

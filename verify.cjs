@@ -26,9 +26,15 @@ async function cross(page, until, tick = () => delay(72), watch, demo = false) {
   try {
     while (sample.state === 'playing' && sample.elapsed < until) {
       if (Date.now() > deadline) throw new Error('Simulation did not reach the requested time');
-      if (accelerating && sample.speed >= 4.15) {
+      const courseMeters = 3 + sample.distance;
+      const nextWeak = sample.weakSections.find(section => courseMeters < section.end);
+      const crossing = nextWeak && courseMeters >= nextWeak.start - 2;
+      if (accelerating && sample.speed >= (crossing ? 7.05 : 4.15)) {
         await page.keyboard.up('w');
         accelerating = false;
+      } else if (!accelerating && crossing && sample.speed < 5.7) {
+        await page.keyboard.down('w');
+        accelerating = true;
       }
       const nudge = demo && sample.elapsed >= 1.95 && sample.elapsed < 2.9 ?
         (sample.elapsed < 2.46 ? 'a' : 'd') : '';
@@ -75,12 +81,17 @@ function checkWorld(sample) {
 }
 
 async function checkRebase() {
-  const [{Scene}, {FloatingOrigin}, {DistanceTracker}, {Pool}, {ResourceTracker}, {ChunkManager}] =
+  const [{Scene}, {FloatingOrigin}, {DistanceTracker}, {Pool}, {ResourceTracker}, {ChunkManager},
+    {weakSectionAt}, {createWeakRopeVisuals}] =
     await Promise.all(['three', './src/core/FloatingOrigin.js', './src/core/DistanceTracker.js',
-      './src/core/Pool.js', './src/core/ResourceTracker.js', './src/world/ChunkManager.js'].map(specifier => import(specifier)));
+      './src/core/Pool.js', './src/core/ResourceTracker.js', './src/world/ChunkManager.js',
+      './src/gameplay/weakRope.js', './src/world/weakRopeVisuals.js'].map(specifier => import(specifier)));
   const origin = new FloatingOrigin();
   const distance = new DistanceTracker();
-  const chunks = new ChunkManager({scene: new Scene(), pool: new Pool(), resources: new ResourceTracker(), origin});
+  const pool = new Pool(), resources = new ResourceTracker(), scene = new Scene();
+  const weakRopeVisuals = createWeakRopeVisuals({pool, resources});
+  const courseSeed = 43;
+  const chunks = new ChunkManager({scene, pool, resources, origin, courseSeed, weakRopeVisuals});
   let rebases = 0;
   origin.onRebase(offset => { rebases++; chunks.rebase(offset); });
   const update = meters => {
@@ -91,12 +102,59 @@ async function checkRebase() {
     return playerLocalZ;
   };
   assert.equal(update(2044), -2047);
+  const before = chunks.stats(-2047).weakSections;
+  const section = weakSectionAt(2047, courseSeed);
+  assert.ok(section && before.some(candidate => candidate.start === section.start));
+  const weakFiberCount = () => scene.children.find(root => root.position.z === origin.toLocalZ(2000))
+    ?.children.find(mesh => mesh.geometry?.type === 'TubeGeometry')?.children.length ?? 0;
+  const beforeFibers = weakFiberCount();
+  assert.ok(beforeFibers > 0, 'Expected weak-rope visuals attached');
   assert.equal(update(1), 0);
   assert.equal(rebases, 1);
+  assert.deepEqual(chunks.stats(0).weakSections, before);
+  assert.equal(weakFiberCount(), beforeFibers);
   assert.equal(update(-50), 50);
   assert.equal(distance.distance, 1995);
   assert.equal(distance.maxDistance, 2045);
   console.log('PASS: Actual origin and chunks rebase at 2048 m without changing current or best course distance');
+  const far = update(400);
+  assert.ok(!chunks.stats(far).weakSections.some(candidate => candidate.start === section.start));
+  assert.equal(weakFiberCount(), 0);
+  const reversed = update(-351);
+  assert.deepEqual(chunks.stats(reversed).weakSections, before);
+  assert.equal(weakFiberCount(), beforeFibers);
+  console.log('PASS: Weak sections and their attached fraying persist across rebase and regenerate identically after reversing');
+}
+
+async function checkWeakSnap(page, section) {
+  const approach = await cross(page, (section.start - 3 - 6) / 4.15 + .6);
+  assert.ok(approach.state === 'playing' && 3 + approach.distance < section.start);
+  let held = '', sample = approach;
+  try {
+    while (sample.state === 'playing' && 3 + sample.distance < section.start - .6) {
+      held = await balance(page, held, sample);
+      await delay(35);
+      sample = await state(page);
+    }
+  } finally {
+    if (held) await page.keyboard.up(held);
+  }
+  const stopped = await driveUntil(page, 's', sample => sample.speed === 0, { releaseKey: true });
+  assert.ok(stopped.weakIntegrity > 0 && stopped.weakIntegrity < 1);
+  await page.getByRole('heading', {name:'The weak rope snapped'}).waitFor();
+  const broken = await state(page);
+  assert.equal(broken.speed, 0);
+  assert.equal(broken.weakIntegrity, 0);
+  assert.equal(broken.cause, 'weakRope');
+  assert.ok(broken.strain < 1);
+  console.log('PASS: Stalling on a weak section snaps it before ordinary rope strain maxes out');
+  await page.keyboard.press('Enter');
+  const retried = await state(page);
+  assert.equal(retried.distance, 0);
+  assert.equal(retried.weakWarning, false);
+  assert.equal(retried.weakIntegrity, null);
+  assert.equal(retried.cause, undefined);
+  console.log('PASS: Retry clears the weak-rope break, warning and integrity readout');
 }
 
 async function main() {
@@ -170,9 +228,25 @@ async function main() {
     } else if (mode === 'endless') {
       const seen = new Set();
       let screenshot = false;
+      let weakSection, warningSeen = false, lowestIntegrity = 1, crossedWeak = false;
       const running = await cross(page, 52, undefined, async ({sample}) => {
         checkWorld(sample);
         seen.add(sample.biome);
+        weakSection ??= sample.weakSections[0];
+        if (!warningSeen && sample.weakWarning) {
+          assert.ok(3 + sample.distance < weakSection.start);
+          assert.equal(sample.weakIntegrity, null);
+          assert.equal(await page.locator('#weak-rope-warning').isVisible(), true);
+          await page.screenshot({ path: 'proof/weak-rope-warning.png' });
+          warningSeen = true;
+        }
+        if (sample.weakIntegrity !== null) {
+          assert.ok(3 + sample.distance >= weakSection.start && 3 + sample.distance < weakSection.end);
+          assert.ok(sample.weakIntegrity > 0);
+          assert.equal(await page.locator('#weak-rope-integrity').isVisible(), true);
+          lowestIntegrity = Math.min(lowestIntegrity, sample.weakIntegrity);
+        }
+        if (weakSection && lowestIntegrity < 1 && 3 + sample.distance >= weakSection.end) crossedWeak = true;
         if (!screenshot && sample.biome === 'forest' && sample.distance > 120) {
           await page.screenshot({ path: 'proof/gameplay-forest.png' });
           screenshot = true;
@@ -183,6 +257,9 @@ async function main() {
       assert.equal(running.distance, running.maxDistance);
       assert.deepEqual([...seen], ['urban', 'forest', 'valley']);
       assert.ok(screenshot);
+      assert.ok(warningSeen && crossedWeak);
+      console.log('PASS: Weak-rope warning appears before entry; saved proof/weak-rope-warning.png');
+      console.log('PASS: Crossing at a fast pace drains integrity but survives');
       await page.waitForFunction(distance => window.__wireStats.distance > distance + 1, running.distance);
       assert.ok(Number.parseInt(await page.locator('#distance').textContent(), 10) > 200);
       console.log('PASS: Run remains active and distance keeps increasing past 200 m');
@@ -190,6 +267,7 @@ async function main() {
       const reversed = await driveUntil(page, 's', sample => sample.distance < 196 && sample.speed < -2.4, { releaseKey: true });
       checkWorld(reversed);
       assert.equal(reversed.biome, 'forest');
+      assert.deepEqual(reversed.weakSections.find(section => section.start === weakSection.start), weakSection);
       assert.ok(reversed.maxDistance > running.distance);
       assert.ok(reversed.strain < .01);
       const forward = await driveUntil(page, 'w', sample => sample.distance > reversed.distance + 1 && sample.speed > 0, { releaseKey: true });
@@ -204,6 +282,7 @@ async function main() {
       await page.getByRole('button', {name:'Try again'}).click();
       assert.equal((await state(page)).state, 'playing');
       console.log('PASS: R resets distance and run best; excess lean ends the run; click retries');
+      await checkWeakSnap(page, weakSection);
     } else {
       throw new Error('Use verify.cjs play, endless, scene, or clip');
     }

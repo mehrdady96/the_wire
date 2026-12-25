@@ -6,7 +6,7 @@ The existing Three.js game integrates the three subsystems below. The walker and
 
 | Owner | May edit |
 | --- | --- |
-| A — chunk streaming and biomes | `src/world/**`, `tests/world/**` |
+| A — chunk streaming and biomes | `src/world/**` except weak-rope visuals and the integration hook, `tests/world/**` |
 | B — floating origin and distance | `src/core/FloatingOrigin.js`, `src/core/DistanceTracker.js`, `tests/origin/**` |
 | C — pooling, resources and soak | `src/core/Pool.js`, `src/core/ResourceTracker.js`, `tools/soak.cjs`, `tests/resources/**` |
 | Integration | `src/main.js`, `src/game.js`, `src/scene.js`, `page.html`, `build.py`, `the-wire.html`, `verify.cjs`, package files, and this document |
@@ -39,3 +39,18 @@ Keep tests in your own directory. Request any changes to the shared contracts, i
 2. Game simulation runs at a fixed timestep. `src/game.js` advances `DistanceTracker` with the signed movement delta and reads it for both HUD values. After stepping, `src/main.js` computes course meters, calls `origin.update(origin.toLocalZ(courseMeters))`, then `chunks.update(playerLocalZ)`. It passes the rebased position and `chunks.ropeHeightAt(courseMeters)` to the existing walker/camera renderer.
 3. On a new run, `src/main.js` resets chunks, origin and distance, then streams the initial window. On a strain failure it hides the streamed rope.
 4. After rendering, `main.js` records the frame timestamp. The stats getter samples live renderer, scene and pool counts, chunk index/biome, active chunk count and maximum vertex gap between active rope segments on demand.
+
+## Challenge 01: Weak Rope Sections
+
+| Owner | May edit |
+| --- | --- |
+| D — gameplay | `src/gameplay/weakRope*.js`, `tests/weakrope/**`: spawning, integrity, warning and break |
+| E — visuals | `src/world/weakRopeVisuals.js`, `tests/weakropevisuals/**`: frayed fibers, thinner rope and worn material |
+| Integration | `src/main.js`, `src/game.js`, HUD markup, the weak-rope hook in `src/world/ChunkManager.js`, `verify.cjs` and this document |
+
+- `src/gameplay/weakRope.js` exports the single `WEAK_ROPE_CONFIG`. Playtest defaults: `sectionLength` = 8 m, `initialIntegrity` = 1 on a 0–1 scale, `deteriorationRate` = 0.75 integrity units/s at normal cruising pace, `spawnFrequency` = 0.35 probability per eligible chunk, and `warningDuration` = 1.5 s of approach time.
+- `weakSectionsInChunk(chunkIndex, seed = 0)` is pure. It returns at most one half-open range `{ start, end }` wholly within the absolute 100 m chunk, using only the chunk index and the fixed course seed. Only chunks with index >= 1 can spawn a section. `weakSectionAt(courseDistance, seed = 0)` uses the same layout and returns the range containing the position or `null`. Reversing, unloading and rebasing must not change a range. Course distance is `START_METERS + distance.distance`, not local Z or the HUD distance alone.
+- `new WeakRopeState(seed = 0)` uses the same seed. `update(dt, courseDistance, speed)` takes seconds and signed m/s, and returns `{ integrity, warning, broken }`. Integrity is normalized and is `null` outside a weak section; warning is a boolean for an approaching weak section in the direction of motion. Crossing faster should reduce exposure at the cost of balance stability; a stall should break the rope. `broken` latches until `reset()`; integration sends it through the existing rope-snap flow. Do not retain an unbounded history of sections.
+- E exports `createWeakRopeVisuals({ pool, resources })`. It returns an object with `attach({ root, rope, chunkStartMeters, sections }) => detach`. Integration passes the chunk's group, rope mesh and the same absolute section data from D before attaching a loaded chunk. E uses `courseMeters - chunkStartMeters` (negated for local Z), attaches frays under the rope so they respect snap visibility, and preserves the existing seam endpoints. Integration calls the returned cleanup before disposing unloaded rope geometry; E pools recyclable meshes and cleans up only resources it owns. No per-frame allocations or disposal. E does not edit `ChunkManager.js`.
+
+The contract branch's queries and state are no-op stubs. No spawning, damage, visuals or runtime hooks are enabled yet.

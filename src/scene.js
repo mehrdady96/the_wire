@@ -127,11 +127,11 @@ for (const s of [-1, 1]) {
 
 const cameraTarget = new THREE.Vector3();
 
-export function renderScene(playerLocalZ, ropeY, { lean, steps, elapsed, falling: fall, fallSide, speed = 0 }) {
+export function renderScene(playerLocalZ, ropeY, { lean, visualTilt, steps, elapsed, falling: fall, fallSide, speed = 0 }) {
   const clock = elapsed + .7;
   const ground = ropeY + .112;
   walker.position.set(fallSide * fall * .31, ground - fall * fall * .94, playerLocalZ - fall * .22);
-  body.rotation.z = -lean - fall * .42 * fallSide;
+  body.rotation.z = -visualTilt - fall * .42 * fallSide;
   body.position.y = .015 * Math.cos(steps * 2);
   legs.forEach(({thigh, shin}, i) => {
     const stride = Math.sin(steps + i * Math.PI);

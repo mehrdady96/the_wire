@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BALANCE_DIFFICULTY_CONFIG, balanceDriftAt, balanceZoneAt } from '../../src/config/difficultyBalance.js';
+import { BALANCE_DIFFICULTY_CONFIG, balanceDriftAt, balanceZoneAt, visualTiltAt } from '../../src/config/difficultyBalance.js';
 import { DIFFICULTY_SPEED_CONFIG } from '../../src/config/difficultySpeed.js';
 import { PLAYER_SPEED_CONFIG } from '../../src/config/playerSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { createGame } from '../../src/game.js';
 import { WeakRopeState } from '../../src/gameplay/weakRope.js';
 
-const { initialZone, shrinkRate, minZone } = BALANCE_DIFFICULTY_CONFIG;
+const { initialZone, shrinkRate, minZone, maxVisualTilt } = BALANCE_DIFFICULTY_CONFIG;
 const { cruiseSpeed, maxForwardSpeed } = PLAYER_SPEED_CONFIG;
 const hz = 120;
 
@@ -50,6 +50,22 @@ test('the safe zone decays smoothly with distance, then holds its floor', () => 
   assert.equal(balanceZoneAt(1000, { initialZone: .6, shrinkRate: .01, minZone: .2 }), .2);
 });
 
+test('visual tilt scales to the same maximum at either edge of the starting and floor zones', () => {
+  for (const [meters, expectedZone] of [[0, initialZone], [2000, minZone]]) {
+    const zone = balanceZoneAt(meters);
+    assert.equal(zone, expectedZone);
+    assert.equal(visualTiltAt(0, zone), 0);
+    for (const side of [-1, 1]) {
+      assert.equal(visualTiltAt(side * zone / 2, zone), side * maxVisualTilt / 2);
+      assert.equal(visualTiltAt(side * zone, zone), side * maxVisualTilt);
+      assert.equal(visualTiltAt(side * zone * 2, zone), side * maxVisualTilt);
+    }
+  }
+  assert.equal(visualTiltAt(.1, .2, { maxVisualTilt: .6 }), .3);
+  assert.equal(visualTiltAt(0, 0), 0);
+  assert.equal(visualTiltAt(.1, -.2), 0);
+});
+
 test('the HUD narrows with run best, not time or reversing, and widens when restarted', () => {
   const { game, distance, hold, nodes } = startGame();
   const marker = nodes['lean-mark'].style;
@@ -78,8 +94,12 @@ test('the marker crosses the safe band on the same step as a balance fall', () =
     for (const key of ['KeyA', 'KeyD']) {
       const { game, distance, hold, nodes } = startGame();
       distance.advance(meters);
+      const zone = balanceZoneAt(meters);
       hold(key, true);
       for (let i = 0; i < 2 * hz && game.stats().state === 'playing'; i++) {
+        const { lean, visualTilt } = game.pose();
+        assert.ok(Math.abs(lean) < zone);
+        assert.equal(visualTilt, lean / zone * maxVisualTilt);
         game.drawHud();
         const edge = nodes['lean-zone'].style;
         const marker = parseFloat(nodes['lean-mark'].style.left);
@@ -89,6 +109,10 @@ test('the marker crosses the safe band on the same step as a balance fall', () =
       const { cause, lean } = game.stats();
       assert.equal(cause, 'balance');
       assert.ok(Math.abs(lean) >= balanceZoneAt(meters));
+      const pose = game.pose();
+      assert.equal(pose.state, 'falling');
+      assert.equal(pose.falling, 0);
+      assert.equal(pose.visualTilt, key === 'KeyA' ? -maxVisualTilt : maxVisualTilt);
       game.drawHud();
       const edge = nodes['lean-zone'].style;
       const marker = parseFloat(nodes['lean-mark'].style.left);

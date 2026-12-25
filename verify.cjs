@@ -31,10 +31,11 @@ async function cross(page, until, tick = () => delay(72), watch, demo = false) {
       const courseMeters = 3 + sample.distance;
       const nextWeak = sample.weakSections.find(section => courseMeters < section.end);
       const crossing = nextWeak && courseMeters >= nextWeak.start - 2;
-      if (accelerating && sample.speed >= (crossing ? 7.05 : 4.15) * multiplier) {
+      const relativeSpeed = sample.speed / sample.speedProgression;
+      if (accelerating && relativeSpeed >= (crossing ? 7.05 : 4.15) * multiplier) {
         await page.keyboard.up('w');
         accelerating = false;
-      } else if (!accelerating && crossing && sample.speed < 5.7 * multiplier) {
+      } else if (!accelerating && crossing && relativeSpeed < 5.7 * multiplier) {
         await page.keyboard.down('w');
         accelerating = true;
       }
@@ -134,7 +135,7 @@ async function checkWeakSnap(page, section) {
   assert.ok(approach.state === 'playing' && 3 + approach.distance < section.start);
   let held = '', sample = approach;
   try {
-    const brakeAt = section.start - cruiseSpeed ** 2 / (2 * brake) / 2;
+    const brakeAt = section.start - cruiseSpeed ** 2 * sample.speedProgression / (2 * brake) / 2;
     while (sample.state === 'playing' && 3 + sample.distance < brakeAt) {
       held = await balance(page, held, sample);
       await delay(35);
@@ -196,7 +197,8 @@ async function main() {
       const sample = await cross(page, mode === 'clip' ? 7.8 : 6.4, undefined,
         ({held}) => { if (held) balanced.add(held); }, true);
       assert.equal(sample.state, 'playing');
-      assert.ok(sample.distance > 20 * multiplier && sample.speed > slowStrainThreshold && sample.speed < overspeedThreshold);
+      const relativeSpeed = sample.speed / sample.speedProgression;
+      assert.ok(sample.distance > 20 * multiplier && relativeSpeed > slowStrainThreshold && relativeSpeed < overspeedThreshold);
       assert.deepEqual([...balanced].sort(), ['a', 'd']);
       console.log('PASS: Real W input starts and moves; A/D counter both directions at a safe pace');
       if (mode === 'play') {
@@ -227,12 +229,12 @@ async function main() {
         try {
           let fullSpeedSince;
           const sustained = await driveUntil(page, 'w', sample => {
-            if (sample.speed !== maxForwardSpeed) return false;
+            if (sample.speed !== maxForwardSpeed * sample.speedProgression) return false;
             fullSpeedSince ??= sample.elapsed;
             return sample.elapsed >= fullSpeedSince + 6;
           });
           assert.equal(sustained.state, 'playing');
-          assert.equal(sustained.speed, maxForwardSpeed);
+          assert.equal(sustained.speed, maxForwardSpeed * sustained.speedProgression);
           assert.equal(await page.locator('#speed-label').textContent(), 'Fast – harder to balance');
           console.log('PASS: Active balancing sustains full speed despite the speed warning');
           await page.screenshot({ path: 'proof/full-speed.png' });
@@ -240,7 +242,7 @@ async function main() {
           await page.getByRole('heading', {name:'You lost your balance'}).waitFor();
           const unbalanced = await state(page);
           assert.equal(unbalanced.cause, 'balance');
-          assert.equal(unbalanced.speed, maxForwardSpeed);
+          assert.equal(unbalanced.speed, maxForwardSpeed * unbalanced.speedProgression);
           console.log('PASS: Holding full speed without balancing falls only after exceeding the lean limit');
         } finally {
           await page.keyboard.up('w');
@@ -285,7 +287,8 @@ async function main() {
       assert.ok(Number.parseInt(await page.locator('#distance').textContent(), 10) > 200);
       console.log('PASS: Run remains active and distance keeps increasing past 200 m');
       console.log('PASS: Biomes change at 100 m boundaries, four chunks stay active, rope seams stay closed; saved proof/gameplay-forest.png');
-      const reversed = await driveUntil(page, 's', sample => sample.distance < 196 && sample.speed < -slowStrainThreshold, { releaseKey: true });
+      const reversed = await driveUntil(page, 's', sample =>
+        sample.distance < 196 && sample.speed < -slowStrainThreshold * sample.speedProgression, { releaseKey: true });
       checkWorld(reversed);
       assert.equal(reversed.biome, 'forest');
       assert.deepEqual(reversed.weakSections.find(section => section.start === weakSection.start), weakSection);

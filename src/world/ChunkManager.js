@@ -1,7 +1,8 @@
 import { Group, MeshStandardMaterial } from 'three';
 import { PERCEIVED_SPEED_CONFIG } from '../config/perceivedSpeed.js';
+import { SCENERY_CONFIG, sceneryPerSide } from '../config/scenery.js';
 import { weakSectionsInChunk } from '../gameplay/weakRope.js';
-import { blendBiomeFog, populateBiome, registerBiomeProps } from './biomes.js';
+import { blendBiomeFog, populateBiome, registerBiomeProps, setBiomeScale } from './biomes.js';
 import { createRope, ropeHeightAt } from './rope.js';
 
 /** @typedef {'urban'|'forest'|'valley'|'foggy-mountains'} Biome */
@@ -16,21 +17,24 @@ export class ChunkManager {
   #active = new Map();
   #ropeVisible = true;
   #ropeMaterial = new MeshStandardMaterial({ color: 0x8b7356 });
+  #sceneryDensity;
 
   /**
    * @param {{scene: import('three').Scene, pool: import('../core/Pool.js').Pool,
    *   resources: import('../core/ResourceTracker.js').ResourceTracker,
    *   origin: import('../core/FloatingOrigin.js').FloatingOrigin,
-   *   ahead?: number, behind?: number, courseSeed?: number,
+   *   ahead?: number, behind?: number, courseSeed?: number, sceneryDensity?: number,
    *   perceivedSpeed?: Pick<typeof PERCEIVED_SPEED_CONFIG, 'environmentSpeedScale'>,
    *   weakRopeVisuals?: ReturnType<import('./weakRopeVisuals.js').createWeakRopeVisuals>}} options Chunk counts exclude the current chunk.
    */
   constructor({ scene, pool, resources, origin, ahead = 2, behind = 1, courseSeed = 0, weakRopeVisuals,
-    perceivedSpeed = PERCEIVED_SPEED_CONFIG }) {
+    perceivedSpeed = PERCEIVED_SPEED_CONFIG, sceneryDensity = SCENERY_CONFIG.sceneryDensity }) {
     if (![ahead, behind].every(count => Number.isSafeInteger(count) && count >= 0)) {
       throw new RangeError('Chunk counts must be non-negative safe integers');
     }
     Object.assign(this, { scene, pool, resources, origin, ahead, behind, courseSeed, weakRopeVisuals, perceivedSpeed });
+    sceneryPerSide(1, sceneryDensity);
+    this.#sceneryDensity = sceneryDensity;
     registerBiomeProps(pool);
   }
 
@@ -43,19 +47,18 @@ export class ChunkManager {
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) {
       throw new RangeError('Course position must describe a safe integer chunk window');
     }
+    const configuredScale = this.perceivedSpeed.environmentSpeedScale;
+    const scale = Number.isFinite(configuredScale) && configuredScale > 0 ? configuredScale : 1;
     for (const index of this.#active.keys()) {
       if (index < first || index > last) this.#unload(index);
     }
     for (let index = first; index <= last; index++) {
-      if (!this.#active.has(index)) this.#load(index);
+      if (!this.#active.has(index)) this.#load(index, scale);
     }
-    const scale = this.perceivedSpeed.environmentSpeedScale;
-    const stretch = Number.isFinite(scale) && scale > 0 ? scale - 1 : 0;
-    for (const { props, baseZs, startMeters } of this.#active.values()) {
-      const playerToChunkZ = courseMeters - startMeters;
-      for (let i = 0; i < props.length; i++) {
-        props[i].position.z = baseZs[i] + stretch * (playerToChunkZ + baseZs[i]);
-      }
+    for (const { scenery, startMeters } of this.#active.values()) {
+      if (!scenery) continue;
+      setBiomeScale(scenery, scale);
+      scenery.batch.position.z = (scale - 1) * (courseMeters - startMeters);
     }
     const progress = (courseMeters - currentIndex * CHUNK_METERS) / CHUNK_METERS;
     const mix = progress * progress * (3 - 2 * progress);
@@ -91,27 +94,26 @@ export class ChunkManager {
       maxRopeSeamGap, weakSections };
   }
 
-  #load(index) {
+  #load(index, scale) {
     const startMeters = index * CHUNK_METERS;
     const biome = this.biomeForIndex(index);
     const root = new Group();
     root.position.z = this.origin.toLocalZ(startMeters);
-    const props = populateBiome(root, this.pool, { index, biome }, CHUNK_METERS);
-    const baseZs = props.map(prop => prop.position.z);
+    const scenery = populateBiome(root, this.pool, { index, biome }, CHUNK_METERS, this.#sceneryDensity, scale);
     const rope = createRope(startMeters, CHUNK_METERS, this.#ropeMaterial);
     rope.visible = this.#ropeVisible;
     root.add(rope);
     const sections = weakSectionsInChunk(index, this.courseSeed);
     const detachWeakRope = sections.length ? this.weakRopeVisuals?.attach({ root, rope, chunkStartMeters: startMeters, sections }) : undefined;
     this.scene.add(root);
-    this.#active.set(index, { root, props, baseZs, rope, startMeters, biome, sections, detachWeakRope });
+    this.#active.set(index, { root, scenery, rope, startMeters, biome, sections, detachWeakRope });
     for (const listener of this.#loadListeners) listener({ index, startMeters, biome });
   }
 
   #unload(index) {
-    const { root, props, rope, startMeters, biome, detachWeakRope } = this.#active.get(index);
+    const { root, scenery, rope, startMeters, biome, detachWeakRope } = this.#active.get(index);
     detachWeakRope?.();
-    for (const prop of props) this.pool.release(prop);
+    if (scenery) this.pool.release(scenery.batch);
     this.resources.disposeGeometry(rope.geometry);
     root.removeFromParent();
     this.#active.delete(index);

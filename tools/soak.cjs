@@ -7,6 +7,10 @@ const countMetrics = {
   textures: sample => sample.textures,
   programs: sample => sample.programs,
   objectCount: sample => sample.objectCount,
+  'pool.total': sample => sample.pool?.active + sample.pool?.free,
+};
+
+const poolBreakdown = {
   'pool.active': sample => sample.pool?.active,
   'pool.free': sample => sample.pool?.free,
 };
@@ -55,7 +59,7 @@ function analyzeSoakSamples(samples, { heapGrowthBytes = 4 * 1024 ** 2, heapGrow
   const split2 = Math.floor(steady.length * 2 / 3);
   const windows = [steady.slice(0, split1), steady.slice(split1, split2), steady.slice(split2)];
 
-  function compare(name, read, optional = false) {
+  function compare(name, read, { optional = false, detectGrowth = true } = {}) {
     const valid = value => Number.isFinite(value) && value >= 0;
     const values = steady.map(read);
     if (values.some(value => !(valid(value) || (optional && value === null)))) {
@@ -67,21 +71,38 @@ function analyzeSoakSamples(samples, { heapGrowthBytes = 4 * 1024 ** 2, heapGrow
       if (optional) summary.metrics[name] = null;
       return;
     }
-    // Window medians reduce the effect of GC sawtooths and transient chunk swaps.
+    // Window medians reduce the effect of transient chunk swaps and isolated spikes.
     const [early, middle, late] = measurements.map(median);
     const observed = values.filter(valid);
     summary.metrics[name] = { min: Math.min(...observed), max: Math.max(...observed), early, middle, late };
+    if (!detectGrowth) return;
     const tolerance = optional ? Math.max(heapGrowthBytes, early * heapGrowthFraction) : 0;
     const [earlyValues, , lateValues] = measurements.map(values => values.sort((a, b) => a - b));
     const earlyUpper = earlyValues[Math.floor(earlyValues.length * 0.75)];
     const lateLower = lateValues[Math.floor(lateValues.length * 0.25)];
     if (middle > early && late > middle && late - early > tolerance && lateLower > earlyUpper) {
-      failures.push(`${name} grew across steady-state windows: ${early} -> ${middle} -> ${late} (growth allowance: ${tolerance})`);
+      let label = name;
+      if (name === 'pool.total') {
+        const growing = Object.keys(poolBreakdown).filter(key => {
+          const { early, middle, late } = summary.metrics[key] ?? {};
+          return early < middle && middle < late;
+        });
+        if (growing.length === 1) label = growing[0];
+      }
+      const measured = label === name ? '' : `${name} `;
+      failures.push(`${label} grew across steady-state windows: ${measured}${early} -> ${middle} -> ${late} (growth allowance: ${tolerance})`);
     }
   }
+  for (const [name, read] of Object.entries(poolBreakdown)) compare(name, read, { detectGrowth: false });
   for (const [name, read] of Object.entries(countMetrics)) compare(name, read);
-  compare('jsHeapBytes', sample => sample.jsHeapBytes, true);
+  compare('jsHeapBytes', sample => sample.jsHeapBytes, { optional: true });
   return { ok: failures.length === 0, failures, summary };
+}
+
+async function readPostGcHeap(session) {
+  await session.send('HeapProfiler.collectGarbage');
+  const { usedSize } = await session.send('Runtime.getHeapUsage');
+  return usedSize;
 }
 
 async function main() {
@@ -96,11 +117,12 @@ async function main() {
   const { checkWorld, cross, softwareWebGL } = require('../verify.cjs');
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH,
-    args: ['--enable-precise-memory-info', ...(process.env.WIRE_SOFTWARE_WEBGL === '0' ? [] : softwareWebGL)],
+    args: process.env.WIRE_SOFTWARE_WEBGL === '0' ? [] : softwareWebGL,
   });
   try {
     const context = await browser.newContext({ offline: true, viewport: { width: 800, height: 450 } });
     const page = await context.newPage();
+    const session = await context.newCDPSession(page);
     const errors = [];
     const network = [];
     page.on('pageerror', error => errors.push(String(error)));
@@ -110,21 +132,24 @@ async function main() {
     await page.goto(pathToFileURL(resolve(__dirname, '../the-wire.html')).href);
     await page.locator('canvas').waitFor();
     const samples = [];
+    async function recordSample(sample) {
+      checkWorld(sample);
+      samples.push({ ...sample, jsHeapBytes: await readPostGcHeap(session) });
+    }
     const interval = Math.min(2, seconds / 12);
     let nextSample = 0;
-    const end = await cross(page, seconds, undefined, ({ sample }) => {
+    const end = await cross(page, seconds, undefined, async ({ sample }) => {
       if (sample.elapsed >= nextSample) {
-        checkWorld(sample);
-        samples.push(sample);
+        await recordSample(sample);
         nextSample = sample.elapsed + interval;
         if (samples.length % 30 === 1) {
           console.log(`Soak progress: ${sample.elapsed.toFixed(1)} s, ${sample.distance.toFixed(1)} m, biome ${sample.biome}`);
         }
       }
     });
-    checkWorld(end);
-    samples.push(end);
+    await recordSample(end);
     const analysis = analyzeSoakSamples(samples);
+    analysis.summary.heapMeasurement = 'cdp-post-gc';
     analysis.summary.biomeTransitions = end.chunkIndex - samples[0].chunkIndex;
     analysis.summary.biomeCycles = Math.floor(analysis.summary.biomeTransitions / 4);
     analysis.summary.biomes = [...new Set(samples.map(sample => sample.biome))];
@@ -143,5 +168,5 @@ async function main() {
   }
 }
 
-module.exports = { analyzeSoakSamples };
+module.exports = { analyzeSoakSamples, readPostGcHeap };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

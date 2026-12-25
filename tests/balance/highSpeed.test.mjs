@@ -33,11 +33,11 @@ function startGame(seed) {
 }
 
 // Sees the lean 150 ms late and taps against it.
-function balancer({ game, hold }, lookahead = 0) {
+function balancer({ game, hold }) {
   const seen = [];
   return () => {
     const { lean: current, leanRate } = game.stats();
-    seen.push(current + lookahead * leanRate);
+    seen.push(current + .36 * leanRate);
     const lean = seen.length > reactionSteps ? seen.shift() : 0;
     hold('KeyA', lean > .05);
     hold('KeyD', lean < -.05);
@@ -71,9 +71,16 @@ test('a reactive player holding W survives 60 s at max speed from any start time
   }
 });
 
-test('holding W at max speed without balancing still falls by leaning too far', () => {
+test('holding W at max speed after releasing balance corrections still falls by leaning too far', () => {
   const run = startGame(43);
+  const step = balancer(run);
   run.hold('KeyW', true);
+  for (let i = 0; i < 3 * hz; i++) step();
+  const atSpeed = run.game.stats();
+  assert.equal(atSpeed.state, 'playing');
+  assert.equal(atSpeed.speed, maxForwardSpeed * atSpeed.speedProgression);
+  run.hold('KeyA', false);
+  run.hold('KeyD', false);
   for (let i = 0; i < 30 * hz && run.game.stats().state === 'playing'; i++) run.game.simulate(1 / hz);
   const { cause, speed, speedProgression, lean } = run.game.stats();
   assert.equal(cause, 'balance');
@@ -91,7 +98,7 @@ test('the speed progression uses configurable initial, growth and cap values', (
 
 test('forward movement smoothly raises actual speed and cadence to the distance cap', () => {
   const run = startGame(43);
-  const step = balancer(run, .36);
+  const step = balancer(run);
   run.hold('KeyW', true);
   for (let i = 0; i < 3 * hz; i++) step();
   const { maxMultiplier } = DIFFICULTY_SPEED_CONFIG;

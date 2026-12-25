@@ -1,12 +1,12 @@
 import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
-import { BALANCE_DIFFICULTY_CONFIG, balanceZoneAt } from './config/difficultyBalance.js';
+import { BALANCE_DIFFICULTY_CONFIG, balanceDriftAt, balanceZoneAt } from './config/difficultyBalance.js';
 import { speedProgressionAt } from './config/difficultySpeed.js';
 
 const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
   accel, brake, coast, highSpeedSwayStrength } = PLAYER_SPEED_CONFIG;
 const reverseDelay = .3;
 const balanceTrackLimit = BALANCE_DIFFICULTY_CONFIG.initialZone / .9;
-// Base wind (.455) + capped sway + lean pull at the limit (.32) stays below A/D authority (1.9).
+// Default drift + capped sway + lean pull at the limit stay below A/D authority (1.9).
 const maxHighSpeedSway = 1;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const approach = (value, target, maxChange) => value + clamp(target - value, -maxChange, maxChange);
@@ -106,8 +106,7 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowStrainThreshold) : -.28) * dt, 0, 1);
     const excess = overspeedExcess(pace);
     rush = clamp(rush + (excess > 0 ? .47 + excess * .18 : -.95) * dt, 0, 1);
-    const wind = .22 * Math.sin(elapsed * .98 + .8) + .135 * Math.sin(elapsed * 1.79 + 1.2) +
-      .10 * Math.sin(elapsed * .33 + .3) + highSpeedSway(elapsed, rush, excess);
+    const wind = balanceDriftAt(elapsed) + highSpeedSway(elapsed, rush, excess);
     const balance = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     leanRate += (lean * .66 + wind + balance * 1.9 - leanRate * 2.25) * dt;
     lean += leanRate * dt;

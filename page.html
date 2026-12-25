@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>The Wire</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#f0f1ee;color-scheme:dark;--light:#fed398;--danger:#ffa192;--muted:#bac5cd}
+*{box-sizing:border-box}
+body{background:#29343e;margin:0;overflow:hidden}
+[hidden]{display:none!important}
+canvas{display:block}
+#world,#overlay{position:fixed;inset:0}
+#overlay{display:grid;place-items:center;padding:20px;background:linear-gradient(90deg,#10192367,#10192320,#10192367)}
+#card{width:min(100%,450px);padding:28px 31px 30px;border:1px solid #cfd9e535;background:#101923e8;box-shadow:0 18px 85px #0b101858}
+.eyebrow{margin:0;color:var(--light);font-size:.72rem;font-weight:750;letter-spacing:.23em;text-transform:uppercase}
+h1{margin:2px 0 7px;text-transform:uppercase;font-size:clamp(2rem,8vw,3.7rem);font-weight:850;line-height:.98;letter-spacing:-.065em}
+#description{margin:13px 0 21px;color:#d5dce1;font-size:.93rem;line-height:1.5}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin:0 0 21px;color:var(--muted);font-size:.82rem;line-height:1.55}
+kbd{display:inline-grid;place-items:center;min-width:22px;padding:0 4px;border:1px solid #bfcbd050;border-radius:3px;color:#f3f6f7;font:700 .83em/1.65 system-ui}
+button{border:0;background:var(--light);color:#232421;padding:10px 17px;font:800 .87rem/1.3 system-ui;cursor:pointer}
+button:hover{background:#ffe3b9}
+button:focus-visible{outline:2px solid white;outline-offset:4px}
+#hint{margin-left:10px;color:var(--muted);font-size:.75rem}
+#hud{position:fixed;inset:18px 22px auto;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;pointer-events:none}
+.panel{padding:10px 13px 11px;background:#111923db;border:1px solid #e1e7ec33;min-width:125px}
+#balance{width:min(32vw,255px)}
+.label,.value{font-size:.68rem;letter-spacing:.13em;font-weight:760;text-transform:uppercase}
+.label{color:var(--muted)}
+.value{color:#f0f1ee;text-align:right}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.track{position:relative;display:block;height:6px;margin-top:7px;background:#e3edf227}
+.fill,.marker,.safe{position:absolute;display:block;top:0;bottom:0;left:0}
+.fill{background:var(--light)}
+.marker{width:4px;margin-left:-2px;top:-3px;bottom:-3px;background:#fff}
+.safe{background:#b4c7b481}
+#speed,#strain{min-width:165px}
+#strain{margin-top:8px}
+#distance{font-size:1.22rem;font-weight:800;margin-left:9px}
+[data-warning="true"] .value{color:var(--danger)}
+[data-warning="true"] .fill,[data-warning="true"] .marker{background:var(--danger)}
+#controls{position:fixed;bottom:17px;left:22px;padding:6px 10px;background:#111923d9;color:#d7dce0;font-size:.74rem;pointer-events:none}
+@media(max-width:680px){
+#hud{inset:9px 9px auto;gap:5px}
+.panel{min-width:0;padding:6px}
+#speed,#strain{min-width:110px}
+#balance{width:24vw}
+.label,.value{font-size:.55rem;letter-spacing:.03em}
+.row{gap:4px}
+#distance{font-size:.96rem;margin-left:3px}
+#controls{left:9px}
+#card{padding:22px}
+}
+</style>
+</head>
+<body>
+<main id="world" aria-label="Foggy rooftop tightrope crossing"></main>
+<div id="hud" hidden>
+  <div class="panel">
+    <span class="label">To rooftop</span><span id="distance">161 m</span>
+  </div>
+  <div class="panel" id="balance">
+    <div class="row"><span class="label">Balance</span><span class="value" id="lean-label">Centered</span></div>
+    <span class="track"><i class="safe" style="left:35%;width:30%"></i><i class="marker" id="lean-mark"></i></span>
+  </div>
+  <div>
+    <div class="panel" id="speed">
+      <div class="row"><span class="label">Speed</span><span class="value" id="speed-label"></span></div>
+      <span class="track"><i class="safe" style="left:29%;width:42%"></i><i class="marker" id="speed-mark"></i></span>
+    </div>
+    <div class="panel" id="strain">
+      <div class="row"><span class="label">Rope strain</span><span class="value" id="strain-label"></span></div>
+      <span class="track"><i class="fill" id="strain-fill"></i></span>
+    </div>
+  </div>
+</div>
+<div id="controls" hidden><kbd>A</kbd> <kbd>D</kbd> Balance &nbsp; <kbd>W</kbd> Accelerate &nbsp; <kbd>S</kbd> Brake</div>
+<section id="overlay" role="dialog" aria-labelledby="heading" aria-describedby="description" hidden>
+  <div id="card">
+    <p class="eyebrow" id="eyebrow">Rooftop crossing</p>
+    <h1 id="heading">The Wire</h1>
+    <p id="description">Cross to the far rooftop. Go too fast and you’ll fall; go too slow and the rope will snap.</p>
+    <div class="keys" id="instructions">
+      <span><kbd>A</kbd> <kbd>D</kbd> Balance</span>
+      <span><kbd>W</kbd> Accelerate</span>
+      <span><kbd>S</kbd> Brake</span>
+      <span>Release <kbd>W</kbd> to coast</span>
+    </div>
+    <button id="action" type="button">Step onto the wire</button><span id="hint">Press W or Enter</span>
+  </div>
+</section>
+<script>/* LICENSE */
+/* THREE */</script>
+<script>
+/* SCENE */
+/* GAME */
+</script>
+</body>
+</html>

@@ -1,4 +1,7 @@
-const maxSpeed = 8.3, slowSpeed = 2.4, fastSpeed = 5.9, cruiseSpeed = 4.2;
+import { PLAYER_SPEED_CONFIG, overspeedExcess } from './config/playerSpeed.js';
+
+const { maxForwardSpeed, slowStrainThreshold, overspeedThreshold, cruiseSpeed, reverseCap,
+  accel, brake, coast } = PLAYER_SPEED_CONFIG;
 const reverseDelay = .3;
 const leanLimit = .49;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -76,29 +79,31 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     if (state !== 'playing') return;
     elapsed += dt;
     if (keys.has('KeyS')) {
-      if (speed > 0) speed = approach(speed, 0, 5.6 * dt);
+      if (speed > 0) speed = approach(speed, 0, brake * dt);
       else if (speed < 0 || (stoppedWithS += dt) >= reverseDelay) {
-        speed = approach(speed, -cruiseSpeed, 3.3 * dt);
+        speed = approach(speed, -reverseCap, accel * dt);
       }
     } else {
       stoppedWithS = 0;
-      if (keys.has('KeyW')) speed = approach(speed, speed < 0 ? 0 : maxSpeed, (speed < 0 ? 5.6 : 3.3) * dt);
-      else if (Math.abs(speed) > cruiseSpeed) speed = approach(speed, Math.sign(speed) * cruiseSpeed, 2.1 * dt);
+      if (keys.has('KeyW')) speed = approach(speed, speed < 0 ? 0 : maxForwardSpeed, (speed < 0 ? brake : accel) * dt);
+      else if (speed > cruiseSpeed) speed = approach(speed, cruiseSpeed, coast * dt);
     }
 
     const pace = Math.abs(speed);
-    const slow = pace < slowSpeed;
-    strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowSpeed) : -.28) * dt, 0, 1);
-    const fast = pace > fastSpeed;
-    rush = clamp(rush + (fast ? .47 + (pace - fastSpeed) * .18 : -.95) * dt, 0, 1);
+    const slow = pace < slowStrainThreshold;
+    strain = clamp(strain + (slow ? .13 + .088 * (1 - pace / slowStrainThreshold) : -.28) * dt, 0, 1);
+    const excess = overspeedExcess(pace);
+    const fast = excess > 0;
+    rush = clamp(rush + (fast ? .47 + excess * .18 : -.95) * dt, 0, 1);
     const wind = .22 * Math.sin(elapsed * .98 + .8) + .135 * Math.sin(elapsed * 1.79 + 1.2) +
       .10 * Math.sin(elapsed * .33 + .3) + rush * (.65 + .20 * Math.sin(elapsed * 12));
     const balance = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     leanRate += (lean * .66 + wind + balance * 1.9 - leanRate * 2.25) * dt;
     lean += leanRate * dt;
-    distance.advance(speed * dt);
+    const meters = speed * dt;
+    distance.advance(meters);
     weakStatus = weakRopeState.update(dt, startMeters + distance.distance, speed);
-    steps += speed * dt * 1.32;
+    steps += meters * 1.32;
     if (weakStatus.broken) fall('weakRope');
     else if (strain >= 1) fall('strain');
     else if (rush >= 1) fall('speed');
@@ -113,9 +118,9 @@ export function createGame({ distance, weakRopeState, startMeters, onReset, onSn
     updateText(leanText, relativeLean < -.15 ? 'Left' : relativeLean > .15 ? 'Right' : 'Centered');
     balancePanel.dataset.warning = Math.abs(relativeLean) > .64;
     const pace = Math.abs(speed);
-    speedMarker.style.left = (100 * pace / maxSpeed) + '%';
-    updateText(speedText, pace < slowSpeed ? 'Too slow' : pace > fastSpeed ? 'Too fast' : 'Good pace');
-    speedPanel.dataset.warning = pace < slowSpeed || pace > fastSpeed;
+    speedMarker.style.left = (100 * pace / maxForwardSpeed) + '%';
+    updateText(speedText, pace < slowStrainThreshold ? 'Too slow' : pace > overspeedThreshold ? 'Too fast' : 'Good pace');
+    speedPanel.dataset.warning = pace < slowStrainThreshold || pace > overspeedThreshold;
     strainFill.style.width = (100 * strain) + '%';
     updateText(strainText, Math.round(strain * 100) + '%');
     strainPanel.dataset.warning = strain > .65;

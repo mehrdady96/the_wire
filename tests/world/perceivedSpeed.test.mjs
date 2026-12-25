@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Matrix4, Scene, Vector3 } from 'three';
 import { computeCameraFov, PERCEIVED_SPEED_CONFIG } from '../../src/config/perceivedSpeed.js';
+import { PLAYER_SPEED_CONFIG } from '../../src/config/playerSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { FloatingOrigin } from '../../src/core/FloatingOrigin.js';
 import { Pool } from '../../src/core/Pool.js';
@@ -29,13 +30,14 @@ function propZ(batch, playerLocalZ) {
 }
 
 test('camera FOV starts at base, widens with speed in either direction, and clamps at the cap', () => {
+  const { maxForwardSpeed } = PLAYER_SPEED_CONFIG;
   assert.deepEqual(PERCEIVED_SPEED_CONFIG, {
-    environmentSpeedScale: 3.3, cameraFovBase: 57, cameraFovBoost: 10, cameraFovMaxSpeed: 8.3,
+    environmentSpeedScale: 3.3, cameraFovBase: 57, cameraFovBoost: 10, cameraFovMaxSpeed: maxForwardSpeed,
   });
   assert.equal(computeCameraFov(0), 57);
-  assert.equal(computeCameraFov(4.15), 62);
-  assert.equal(computeCameraFov(-4.15), 62);
-  assert.equal(computeCameraFov(20), 67);
+  assert.equal(computeCameraFov(maxForwardSpeed / 2), 62);
+  assert.equal(computeCameraFov(-maxForwardSpeed / 2), 62);
+  assert.equal(computeCameraFov(maxForwardSpeed * 2), 67);
   const custom = { cameraFovBase: 60, cameraFovBoost: 8, cameraFovMaxSpeed: 4 };
   assert.equal(computeCameraFov(1, custom), 62);
   assert.equal(computeCameraFov(1, { ...custom, cameraFovMaxSpeed: 0 }), 60);

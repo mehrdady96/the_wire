@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PLAYER_SPEED_CONFIG } from '../../src/config/playerSpeed.js';
 import { DistanceTracker } from '../../src/core/DistanceTracker.js';
 import { FloatingOrigin } from '../../src/core/FloatingOrigin.js';
 import { WEAK_ROPE_CONFIG, WeakRopeState, weakSectionAt, weakSectionsInChunk } from '../../src/gameplay/weakRope.js';
 
 const seed = 19;
 const dt = 1 / 120;
-const cruiseSpeed = 4.2;
+const { cruiseSpeed, reverseCap, overspeedThreshold, maxForwardSpeed } = PLAYER_SPEED_CONFIG;
 const { sectionLength, initialIntegrity, deteriorationRate, spawnFrequency, warningDuration,
   reverseDrainMultiplier } = WEAK_ROPE_CONFIG;
 
@@ -33,7 +34,7 @@ test('the first 100 course meters remain clear', () => {
   assert.equal(weakSectionAt(99.99, seed), null);
   const state = new WeakRopeState(seed);
   state.reset();
-  assert.deepEqual(state.update(1 / 120, 3, 4.2), { integrity: null, warning: false, broken: false });
+  assert.deepEqual(state.update(1 / 120, 3, cruiseSpeed), { integrity: null, warning: false, broken: false });
 });
 
 test('revisiting a chunk yields the same section ranges for a seed', () => {
@@ -126,11 +127,11 @@ test('warnings can see sections in neighboring chunks, including sections ending
 
 test('a fresh section breaks after about 3 s at cruise pace and 1.5 s when stalled', () => {
   const { start } = findSection();
-  for (const [speed, expected] of [[cruiseSpeed, 3], [0, 1.5]]) {
+  for (const [speed, expectedSteps] of [[cruiseSpeed, 361], [0, 181]]) {
     const state = new WeakRopeState(seed);
     let steps = 1;
     while (!state.update(dt, start + 1, speed).broken && steps < 1000) steps++;
-    assert.ok(Math.abs(steps * dt - expected) <= dt, `broke after ${steps * dt} s at ${speed} m/s`);
+    assert.equal(steps, expectedSteps, `broke after ${steps * dt} s at ${speed} m/s`);
   }
 });
 
@@ -142,7 +143,7 @@ test('forward cruise drains at the configured rate and reverse drain is reduced'
   const slowForward = new WeakRopeState(seed).update(.5, entry, cruiseSpeed / 2).integrity;
   const slowReverse = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed / 2).integrity;
   const reverseCruise = new WeakRopeState(seed).update(.5, entry, -cruiseSpeed).integrity;
-  const fast = new WeakRopeState(seed).update(.5, entry, 6.5).integrity;
+  const fast = new WeakRopeState(seed).update(.5, entry, maxForwardSpeed).integrity;
   assert.ok(slowForward < cruise && cruise < fast);
   assert.ok(slowReverse < reverseCruise && reverseCruise > cruise);
   assert.equal(slowReverse, initialIntegrity - (initialIntegrity - slowForward) * reverseDrainMultiplier);
@@ -160,21 +161,21 @@ test('the default section breaks a slow crossing but survives one at cruise pace
   };
   assert.equal(cross(3), true);
   assert.equal(cross(cruiseSpeed), false);
-  assert.equal(cross(5.9), false);
-  assert.equal(cross(6.5), false);
-  assert.equal(cross(-6.5), false);
+  assert.equal(cross(overspeedThreshold), false);
+  assert.equal(cross(maxForwardSpeed), false);
+  assert.equal(cross(-reverseCap), false);
 });
 
-test('a full reverse crossing at the 4.2 m/s cap survives with integrity to spare', () => {
+test('a full reverse crossing at the configured cap survives with integrity to spare', () => {
   const { start, end } = findSection();
   const state = new WeakRopeState(seed);
-  const steps = Math.floor(sectionLength / (cruiseSpeed * dt));
+  const steps = Math.floor(sectionLength / (reverseCap * dt));
   for (let step = 1; step <= steps; step++) {
-    const status = state.update(dt, end - step * cruiseSpeed * dt, -cruiseSpeed);
+    const status = state.update(dt, end - step * reverseCap * dt, -reverseCap);
     assert.equal(status.broken, false);
     assert.ok(status.integrity > .2);
   }
-  assert.deepEqual(state.update(dt, start - .01, -cruiseSpeed),
+  assert.deepEqual(state.update(dt, start - .01, -reverseCap),
     { integrity: null, warning: false, broken: false });
 });
 
